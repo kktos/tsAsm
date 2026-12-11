@@ -1,0 +1,24 @@
+input:
+    cpu: 65C02
+    source: asoft2.asm
+    segments:
+        # The system file is loaded whole at $2000: the loader is what ProDOS runs.
+        - { name: LOADER, start: 0x2000, size: 0, resizable: true }
+        # Just below ProDOS's global page ($BF00): the CLI, then the trampoline in the last page.
+        - { name: CLI, start: 0xB000, size: 0, resizable: true }
+        - { name: TRAMP, start: 0xBE00, size: 0, resizable: true, banksize: 0x100 }
+        # The language card of the auxiliary memory: the main one is ProDOS's.
+        - { name: AUXLC1, start: 0xD000, size: 0, resizable: true, banksize: 0x1000 }
+        - { name: AUXLC2, start: 0xD000, size: 0, resizable: true, banksize: 0x1000 }
+        - { name: AUXHI, start: 0xE000, size: 0, resizable: true, banksize: 0x2000 }
+
+output:
+    object:
+        path: asoft2.system
+    linker:
+        script: asoft2.linker.asm
+    listing:
+        pass2: true
+        linker: true
+    symbols:
+        enabled: true
