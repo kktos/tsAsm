@@ -4,11 +4,11 @@ A program that lives in several memories at once (the top of main memory, the au
 
 The files:
 
-| File | What |
-| --- | --- |
-| [`asoft2.yaml`](asoft2.yaml) | The project: the CPU, the six segments, the script |
-| [`asoft2.asm`](asoft2.asm) | The source: loader, CLI, trampoline, auxiliary card code |
-| [`asoft2.linker.asm`](asoft2.linker.asm) | The linker script: builds the system file |
+| File                                     | What                                                     |
+| ---------------------------------------- | -------------------------------------------------------- |
+| [`asoft2.yaml`](asoft2.yaml)             | The project: the CPU, the six segments, the script       |
+| [`asoft2.asm`](asoft2.asm)               | The source: loader, CLI, trampoline, auxiliary card code |
+| [`asoft2.linker.asm`](asoft2.linker.asm) | The linker script: builds the system file                |
 
 Build it from this folder, with the CLI built (`pnpm exec rollup -c rollup.config.js --environment TARGET:cli` at the root):
 
@@ -24,14 +24,14 @@ This writes `asoft2.system` (558 bytes), the listing `asoft2.asm.lst` and the sy
 
 A ProDOS system file (type `$FF`, a name ending in `.system`) has no header and no relocation: ProDOS reads it **whole at `$2000`** and jumps to `$2000`. The program wants to run elsewhere:
 
-| Where | What | Why there |
-| --- | --- | --- |
-| `$2000` | The loader | It is where ProDOS jumps. It is free once it has run |
-| `$B000` and up | The CLI, a replacement of `BASIC.SYSTEM` | Out of the way of the programs it loads, which start low |
-| `$BE00`–`$BEFF` | The trampoline | The last page below ProDOS's global page, `$BF00` |
-| `$D000`, auxiliary card, bank 1 | Code and data | |
-| `$D000`, auxiliary card, bank 2 | Code and data | The same addresses, the other bank |
-| `$E000` and up, auxiliary card | Code and data | Common to both banks |
+| Where                           | What                                     | Why there                                                |
+| ------------------------------- | ---------------------------------------- | -------------------------------------------------------- |
+| `$2000`                         | The loader                               | It is where ProDOS jumps. It is free once it has run     |
+| `$B000` and up                  | The CLI, a replacement of `BASIC.SYSTEM` | Out of the way of the programs it loads, which start low |
+| `$BE00`–`$BEFF`                 | The trampoline                           | The last page below ProDOS's global page, `$BF00`        |
+| `$D000`, auxiliary card, bank 1 | Code and data                            |                                                          |
+| `$D000`, auxiliary card, bank 2 | Code and data                            | The same addresses, the other bank                       |
+| `$E000` and up, auxiliary card  | Code and data                            | Common to both banks                                     |
 
 The main memory's language card, with ProDOS's MLI, is **never written**.
 

@@ -10,36 +10,36 @@ For maintainers. The script language, as a user sees it, is in [linker_script.md
 
 ## Who calls what
 
-| Caller | Calls | When |
-| --- | --- | --- |
-| `Assembler` constructor (`polyasm.ts`) | `new Linker(DEFAULT_PC, fileHandler, name => symbolTable.lookupGlobalSymbol(name))`, `maxSize = …` | Once. The third argument is how a script reads `.symbol()` |
-| `Assembler.reset()` | `reset()`, then `addConfiguredSegments()` | At the start of every `assemble()` after the first |
-| `addConfiguredSegments()` | `addSegment()` per `input.segments` entry, then `useSegment(first)` | Before pass 1 |
-| `.segment` directive | `addSegment()` | Pass 1 (a definition) |
-| `Assembler.assemble()` | `addSegment("CODE", { resizable: true })` if there is none, `resetModules()` | Between pass 1 and pass 2 |
-| `Assembler.passOne/passTwo` | `resetSegmentPositions()` | Start of each pass, and when a pass restarts |
-| `Assembler.useSegment` (`.segment NAME`) | `useSegment()` | Both passes |
-| `Assembler.writeBytes`, instruction emission | `writeBytes()`, `addFixup()` | Both passes (fixups are only kept from pass 2, see below) |
-| `.org`, `* =` | `checkOrg()` | Both passes |
-| `Assembler.link()` | `rawBinaryLink(segments?, logger)` | No script: `cli/main.ts`, and the library |
-| `cli/main.ts` | `assembler.linker.link(script, output.object.path, logger)`, then writes `result.data` to `result.name` | With a script, `--link true` |
+| Caller                                       | Calls                                                                                                   | When                                                       |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| `Assembler` constructor (`polyasm.ts`)       | `new Linker(DEFAULT_PC, fileHandler, name => symbolTable.lookupGlobalSymbol(name))`, `maxSize = …`      | Once. The third argument is how a script reads `.symbol()` |
+| `Assembler.reset()`                          | `reset()`, then `addConfiguredSegments()`                                                               | At the start of every `assemble()` after the first         |
+| `addConfiguredSegments()`                    | `addSegment()` per `input.segments` entry, then `useSegment(first)`                                     | Before pass 1                                              |
+| `.segment` directive                         | `addSegment()`                                                                                          | Pass 1 (a definition)                                      |
+| `Assembler.assemble()`                       | `addSegment("CODE", { resizable: true })` if there is none, `resetModules()`                            | Between pass 1 and pass 2                                  |
+| `Assembler.passOne/passTwo`                  | `resetSegmentPositions()`                                                                               | Start of each pass, and when a pass restarts               |
+| `Assembler.useSegment` (`.segment NAME`)     | `useSegment()`                                                                                          | Both passes                                                |
+| `Assembler.writeBytes`, instruction emission | `writeBytes()`, `addFixup()`                                                                            | Both passes (fixups are only kept from pass 2, see below)  |
+| `.org`, `* =`                                | `checkOrg()`                                                                                            | Both passes                                                |
+| `Assembler.link()`                           | `rawBinaryLink(segments?, logger)`                                                                      | No script: `cli/main.ts`, and the library                  |
+| `cli/main.ts`                                | `assembler.linker.link(script, output.object.path, logger)`, then writes `result.data` to `result.name` | With a script, `--link true`                               |
 
 The linker is **never** reset between assembling and linking: the script sees the segments exactly as pass 2 left them (`data`, `size`, `relocs`, modules).
 
 ## State
 
-| Field | Role |
-| --- | --- |
-| `segments: Segment[]` | Every declared segment, in declaration order. Names are unique |
-| `currentSegment` | Where writes go. `undefined` until the first `useSegment` (the assembler then errors: "No active segment…"). While linking it is the output image, or a section |
-| `PC` (`ValueHolder`) | The same object as `Assembler.PC` (`this.PC = this.linker.PC`): during assembly, the address; during linking, the **offset in the output** |
-| `resumePC: Map<Segment, number>` | Where a segment's code continues when it is selected again. Cleared at the start of each pass |
-| `modules: Map<string, Segment[]>`, `currentModule` | Module → its segments, in the order they were first selected. Starts with the implicit `__MAIN__` |
-| `emittedModules` | Modules written by `.WRITE MODULE`, for `.unwritten_modules` |
-| `finalSegment` | The output image, as a pseudo segment: `name` is the file name, `data` its bytes, `size` its limit (`Infinity` unless `FIXED`/`MAX`), `pad`, `resizable` |
-| `linkerSections: Segment[]` | What the script writes at a given offset (`.SECTION … AT`, `.WRITE … AT`): applied over the image at the end |
-| `isLittleEndian` | `.ENDIAN`. Exposed as `endianness`, which the data directives read through a callback |
-| `_maxSize` | `input.linker.maxSize`: 1 to `$1000000`, default `$100000`. Applies with or without a script |
+| Field                                              | Role                                                                                                                                                            |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `segments: Segment[]`                              | Every declared segment, in declaration order. Names are unique                                                                                                  |
+| `currentSegment`                                   | Where writes go. `undefined` until the first `useSegment` (the assembler then errors: "No active segment…"). While linking it is the output image, or a section |
+| `PC` (`ValueHolder`)                               | The same object as `Assembler.PC` (`this.PC = this.linker.PC`): during assembly, the address; during linking, the **offset in the output**                      |
+| `resumePC: Map<Segment, number>`                   | Where a segment's code continues when it is selected again. Cleared at the start of each pass                                                                   |
+| `modules: Map<string, Segment[]>`, `currentModule` | Module → its segments, in the order they were first selected. Starts with the implicit `__MAIN__`                                                               |
+| `emittedModules`                                   | Modules written by `.WRITE MODULE`, for `.unwritten_modules`                                                                                                    |
+| `finalSegment`                                     | The output image, as a pseudo segment: `name` is the file name, `data` its bytes, `size` its limit (`Infinity` unless `FIXED`/`MAX`), `pad`, `resizable`        |
+| `linkerSections: Segment[]`                        | What the script writes at a given offset (`.SECTION … AT`, `.WRITE … AT`): applied over the image at the end                                                    |
+| `isLittleEndian`                                   | `.ENDIAN`. Exposed as `endianness`, which the data directives read through a callback                                                                           |
+| `_maxSize`                                         | `input.linker.maxSize`: 1 to `$1000000`, default `$100000`. Applies with or without a script                                                                    |
 
 ### `Segment`
 
@@ -105,13 +105,13 @@ A fresh interpreter is built on each call, separate from the assembler's: its ow
 
 One pass, no labels, no instructions. For each token:
 
-| Token | Does |
-| --- | --- |
-| EOF | Pops the token stream (an `.include`'s end fires `endOfStream:<id>`, which closes the file); ends when the stack is empty |
-| `.` + identifier | `dispatcher.dispatch()`; unknown → `Syntax error - Unexpected directive` |
-| IDENTIFIER | A macro name → `expandMacro`; otherwise it is remembered as `currentLabel` (the target of a following `=`) |
-| `=` | With a `currentLabel`: `AssignDirective` (defines the variable, or reassigns it) |
-| anything else | `Syntax error - Unexpected <type>` |
+| Token            | Does                                                                                                                      |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| EOF              | Pops the token stream (an `.include`'s end fires `endOfStream:<id>`, which closes the file); ends when the stack is empty |
+| `.` + identifier | `dispatcher.dispatch()`; unknown → `Syntax error - Unexpected directive`                                                  |
+| IDENTIFIER       | A macro name → `expandMacro`; otherwise it is remembered as `currentLabel` (the target of a following `=`)                |
+| `=`              | With a `currentLabel`: `AssignDirective` (defines the variable, or reassigns it)                                          |
+| anything else    | `Syntax error - Unexpected <type>`                                                                                        |
 
 `statementToken` is the first token of the statement and is what errors are located at (`name = value` counts as one statement, from `name`). Everything is wrapped in a `try`: any `Error` goes through `errorLocator.toAsmError`, so a plain `Error` thrown by `Linker` gets the script's file, line and column, with the `.include`/macro chain.
 
@@ -119,16 +119,16 @@ One pass, no labels, no instructions. For each token:
 
 Registered in `Dispatcher`. Only `handlePassTwo` does anything: the linker has one pass, so `handlePassOne` is empty everywhere.
 
-| Directive | Class | Notes |
-| --- | --- | --- |
-| `.OUTPUT "f" [FIXED n [PAD p] \| MAX n]` | `OutputDirective` → `setOutputFile` | Rejects a size over `maxSize`. `FIXED`: `size`, `pad`, `resizable = false`. `MAX`: only `size` |
-| `.WRITE type value [AT off]` | `WriteDirective` | See below |
-| `.SECTION name [AT off]` | `SectionDirective` | With `AT` → `addLinkerSection`; without → `addInlineSection` |
-| `.ENDIAN BIG\|LITTLE` | `EndianDirective` | |
-| `.INCLUDE "f"` | `LinkerIncludeDirective` | Pushes a token stream, needs the stream manager (so a file handler) |
-| `.MACRO` | `LinkerMacroDirective` | The assembler's `MacroDirective`, defining in pass 2 |
-| `.IF .FOR .REPEAT .END .LOG .WARNING .ERROR .FILL .ALIGN .BYTE .WORD .LONG .STRING .CSTRING .PSTRING .PSTRINGLONG` | The assembler's own | `.FILL` etc. get `runtime.linker.endianness` as a callback, and write through `DirectiveContext.emitbytes` → `emitBytes` |
-| `=` | `AssignDirective` | |
+| Directive                                                                                                          | Class                               | Notes                                                                                                                    |
+| ------------------------------------------------------------------------------------------------------------------ | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `.OUTPUT "f" [FIXED n [PAD p] \| MAX n]`                                                                           | `OutputDirective` → `setOutputFile` | Rejects a size over `maxSize`. `FIXED`: `size`, `pad`, `resizable = false`. `MAX`: only `size`                           |
+| `.WRITE type value [AT off]`                                                                                       | `WriteDirective`                    | See below                                                                                                                |
+| `.SECTION name [AT off]`                                                                                           | `SectionDirective`                  | With `AT` → `addLinkerSection`; without → `addInlineSection`                                                             |
+| `.ENDIAN BIG\|LITTLE`                                                                                              | `EndianDirective`                   |                                                                                                                          |
+| `.INCLUDE "f"`                                                                                                     | `LinkerIncludeDirective`            | Pushes a token stream, needs the stream manager (so a file handler)                                                      |
+| `.MACRO`                                                                                                           | `LinkerMacroDirective`              | The assembler's `MacroDirective`, defining in pass 2                                                                     |
+| `.IF .FOR .REPEAT .END .LOG .WARNING .ERROR .FILL .ALIGN .BYTE .WORD .LONG .STRING .CSTRING .PSTRING .PSTRINGLONG` | The assembler's own                 | `.FILL` etc. get `runtime.linker.endianness` as a callback, and write through `DirectiveContext.emitbytes` → `emitBytes` |
+| `=`                                                                                                                | `AssignDirective`                   |                                                                                                                          |
 
 `.WRITE` reads the type word, then the value tokens: they run to the end of the **line**, or to an `AT` outside brackets/parentheses (`getValueTokens`), so `BYTE(x)` and `BYTE x` are the same. `BYTE`/`WORD`/`LONG` values must not be a `RelocValue` (`notRelocatable`) and are range-checked (`0..255`, `0..65535`, `0..4294967295`). Then `emitX(value, offset?)`.
 
