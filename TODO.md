@@ -91,7 +91,11 @@ REFERENCE.md says `.type()` gives `"number"`, `"string"`, `"array"` or `"object"
 
 ### 2.2 Linker
 
-- `link()` isn't idempotent.
+- `link()` isn't idempotent: it appends to the output, `linkerSections` and each segment's `emitted`, so linking twice on one assembly doubles the output. Only re-assembling resets it. How the linker works: `src/linker/linker_internals.md`.
+- `.SECTION NAME AT off` checks `NAME` against the _segments'_ names (`Segment already defined : NAME`), not the sections': a section named like a segment is an error, while two sections with one name are fine. And `.SECTION NAME` without `AT` ignores its name. To decide: what a section's name is for.
+- A `FIXED` output's size is only checked at the very end of `link()`, so `.PC` and `.image_end` can pass it while the script runs, and the error (`Output file is too large…`) isn't located at the write that went past. Only `maxSize` is checked at each write.
+- The final apply of `linkerSections` is `output.splice(start, n, ...section.data)`: a spread, so a very large section could hit V8's argument limit, as the writes did (1.76).
+- Without a script, `rawBinaryLink` fills the gaps between segments with `0`, not with a `pad`, while a fixed segment's own unwritten bytes get its `pad`. To decide: is that wanted (REFERENCE.md doesn't say).
 - The assembler's `.module` (`module.directive.ts`; it groups segments for the linker's `.WRITE MODULE`) always fails when the project file defines segments → `Segments were used before any module was defined.` The first project segment is selected before the source starts (`polyasm.ts:191`), which puts it in the implicit `__MAIN__` module. Modules only work with segments defined in the source.
 - One skipped linker test: the hybrid `SEGMENTS` variable (the maintainer didn't remember what it held).
 
