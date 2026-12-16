@@ -80,8 +80,43 @@ palette 10
 	});
 
 	it.each([
+		[".enum Color {}\n.namespace color", "enum", "namespace", 12],
+		[".namespace Color\n.end namespace\n.enum color {}", "namespace", "enum", 7],
+		[".enum Color {}\n.enum color { red }", "enum", "enum", 7],
+	])("keeps the first declaration in %j", (source, first, second, column) => {
+		const asm = makeAssembler();
+		expect(() => asm.assemble(source)).toThrow(
+			expect.objectContaining({
+				message: `Can't declare ${second} 'COLOR': the name belongs to an existing ${first}.`,
+				location: expect.objectContaining({ line: source.split("\n").length, column }),
+				notes: [expect.objectContaining({ message: `${first} first declared here`, location: expect.objectContaining({ line: 1 }) })],
+			}),
+		);
+	});
+
+	it("still lets a namespace reopen under the same name", () => {
+		const asm = makeAssembler();
+		asm.assemble(`
+			.namespace Color
+				red .equ 12
+			.end namespace
+			.namespace color
+				green .equ red + 1
+			.end namespace
+			.db Color::red, Color::green
+		`);
+		expect(asm.link()).toEqual([12, 13]);
+	});
+
+	it.each(["Color::extra .equ 3", "Color::extra = 3", "Color::red = 3"])("rejects a qualified write into an enum: %s", (source) => {
+		expect(() => makeAssembler().assemble(`.enum Color { red }\n${source}`)).toThrow("Can't write to enum 'COLOR'.");
+	});
+
+	it.each([
 		[".enum\n.end", ".ENUM needs a name."],
 		[".enum { red, white }", ".ENUM needs a name."],
+		[".enum Outer::Color { red }", "An enum name must be unqualified."],
+		[".namespace Outer\n.end namespace\n.enum Color { Outer::red }", "An enum member name must be unqualified."],
 		[".enum Color\nred\n", "Missing .END for the .ENUM block."],
 		[".enum Color\n.byte 5\n.end", "Expected an enum member name."],
 		[".enum Color { , red }", "Expected an enum member name."],
@@ -92,7 +127,6 @@ palette 10
 		[".enum Color { red = 3 / 2 }", "An enum value must be a safe integer."],
 		[".enum Color { red = later }\nlater .equ 9", "Undefined symbol 'LATER'."],
 		[".enum Color\nred\nRED = 2\n.end", "Symbol 'COLOR::RED' redefined."],
-		[".enum Color { red }\n.namespace Color\nred = 9\n.end namespace", "Can't redefine constant 'COLOR::RED'."],
 	])("rejects invalid input %s", (source, message) => {
 		expect(() => makeAssembler().assemble(source)).toThrow(message);
 	});

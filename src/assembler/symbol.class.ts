@@ -46,9 +46,31 @@ interface PASymbol {
 	struct?: StructType;
 }
 
+type SymbolSite = Pick<PASymbol, "source" | "line" | "column" | "includeStack" | "nameIsComputed">;
+
+interface NamespaceOwner {
+	kind: "namespace" | "enum";
+	site?: SymbolSite;
+	pass: number;
+	complete?: boolean;
+}
+
+function sameDefinition(left: SymbolSite, right: SymbolSite): boolean {
+	return (
+		left.source === right.source &&
+		left.line === right.line &&
+		left.column === right.column &&
+		left.includeStack.length === right.includeStack.length &&
+		left.includeStack.every((frame, i) => {
+			const other = right.includeStack[i];
+			return frame.file === other?.file && frame.line === other?.line && frame.column === other?.column && frame.macro === other?.macro;
+		})
+	);
+}
+
 /** An error about a symbol already defined, with a note pointing at its definition. */
-function definitionError(message: string, symbol: PASymbol, note: string): AsmError {
-	const error = new AsmError(message);
+function definitionError(message: string, symbol: SymbolSite, note: string, position?: SymbolSource): AsmError {
+	const error = position ? AsmError.at(message, position) : new AsmError(message);
 	error.notes.push({
 		message: note,
 		location: { file: symbol.source, line: symbol.line, column: symbol.column },
@@ -62,6 +84,7 @@ export class PASymbolTable {
 	private scopeStack: string[] = [];
 	private savedSymbols: Map<string, Map<string, PASymbol>> = new Map();
 	private namespaceMetadata: Map<string, Record<string, SymbolValue>> = new Map();
+	private namespaceOwners = new Map<string, NamespaceOwner>();
 	/** What messages call the scopes the user can't name (a macro call's, a function's): `macro m`, `function f`. */
 	private scopeLabels: Map<string, string> = new Map();
 	/** The function calls so far, naming each call's scope. */
@@ -86,6 +109,7 @@ export class PASymbolTable {
 		this.scopeStack = [INTERNAL_GLOBAL];
 		this.savedSymbols = new Map();
 		this.namespaceMetadata = new Map();
+		this.namespaceOwners.clear();
 		this.scopeLabels = new Map();
 	}
 
@@ -121,7 +145,7 @@ export class PASymbolTable {
 	}
 
 	/** The place a symbol keeps: where it's written, in a macro body too, and the macro calls and includes that led there. */
-	private symbolSite(source: SymbolSource): Pick<PASymbol, "source" | "line" | "column" | "includeStack" | "nameIsComputed"> {
+	private symbolSite(source: SymbolSource): SymbolSite {
 		const { location, includeStack } = this.definitionSite(source);
 		return {
 			source: location.file ?? source.filename,
@@ -185,37 +209,69 @@ export class PASymbolTable {
 
 	/** Changes the current active namespace. */
 	setNamespace(name: string, metadata?: Record<string, SymbolValue>): void {
+		const ns = name.toUpperCase();
+		const isGlobal = !ns || ns === "GLOBAL";
+		if (!isGlobal) this.claimNamespace(ns, "namespace");
+
 		// Reset to INTERNAL_GLOBAL base, then optionally push a named namespace on top.
 		this.scopeStack = [INTERNAL_GLOBAL];
 
 		if (!this.symbols.has(INTERNAL_GLOBAL)) this.symbols.set(INTERNAL_GLOBAL, new Map());
 
-		if (!name || name.toLowerCase() === "global") {
+		if (isGlobal) {
 			this.lister.directive("Set namespace: global");
 			if (metadata) this.addNamespaceMetadata(INTERNAL_GLOBAL, metadata);
 			return;
 		}
 
-		// Named namespaces are keyed in upper case, as lookups of `ns::symbol` are.
-		const ns = name.toUpperCase();
-		this.lister.directive(`Set namespace: ${ns}`);
-		if (metadata) this.addNamespaceMetadata(ns, metadata);
-
-		if (!this.symbols.has(ns)) this.symbols.set(ns, new Map());
-		this.scopeStack.push(ns);
+		this.pushNamedScope(ns, metadata);
 	}
 
 	/**
 	 * Pushes a named namespace onto the stack without destroying existing namespaces.
 	 * Named namespaces are persistent (their symbol maps are not deleted on pop).
 	 */
-	pushNamespace(name: string, metadata?: Record<string, SymbolValue>): void {
-		if (name.toLowerCase() === "global") {
+	pushNamespace(name: string, metadata?: Record<string, SymbolValue>, source?: SymbolSource): void {
+		const ns = name.toUpperCase();
+		if (ns === "GLOBAL") {
 			this.setNamespace("global", metadata);
 			return;
 		}
-		// Same key as setNamespace and the lookups: upper case.
+		this.claimNamespace(ns, "namespace", source);
+		this.pushNamedScope(ns, metadata);
+	}
+
+	withEnum(name: string, source: SymbolSource, define: () => void): void {
 		const ns = name.toUpperCase();
+		const owner = this.claimNamespace(ns, "enum", source);
+		this.pushNamedScope(ns);
+		try {
+			define();
+			owner.complete = true;
+		} finally {
+			this.popNamespace();
+		}
+	}
+
+	private claimNamespace(name: string, kind: NamespaceOwner["kind"], source?: SymbolSource): NamespaceOwner {
+		const owner = this.namespaceOwners.get(name);
+		if (owner?.kind === "namespace" && kind === "namespace") return owner;
+
+		const site = source && this.symbolSite(source);
+		// An enum may only be opened again by its original declaration in pass two.
+		const replay =
+			owner?.kind === "enum" && kind === "enum" && owner.pass === 1 && this.pass === 2 && owner.site && site && sameDefinition(owner.site, site);
+		if (owner && !replay) {
+			const message = `Can't declare ${kind} '${name}': the name belongs to an existing ${owner.kind}.`;
+			if (owner.site) throw definitionError(message, owner.site, `${owner.kind} first declared here`, source);
+			throw new Error(message);
+		}
+		const declaration = { kind, site, pass: this.pass };
+		this.namespaceOwners.set(name, declaration);
+		return declaration;
+	}
+
+	private pushNamedScope(ns: string, metadata?: Record<string, SymbolValue>): void {
 		if (!this.symbols.has(ns)) this.symbols.set(ns, new Map());
 		this.scopeStack.push(ns);
 
@@ -224,6 +280,15 @@ export class PASymbolTable {
 		}
 
 		this.lister.directive(`Set namespace: ${ns}`);
+	}
+
+	private rejectEnumWrite(symbolName: string, source?: SymbolSource): void {
+		const separator = symbolName.indexOf("::");
+		if (separator < 0) return;
+
+		const name = symbolName.slice(0, separator).toUpperCase();
+		const owner = this.namespaceOwners.get(name);
+		if (owner?.kind === "enum" && owner.site) throw definitionError(`Can't write to enum '${name}'.`, owner.site, "enum declared here", source);
 	}
 
 	/**
@@ -283,7 +348,9 @@ export class PASymbolTable {
 		if (name.includes("::")) {
 			const [ns, symName] = name.split("::") as [string, string];
 			const targetScope = ns.toLowerCase() === "global" ? this.symbols.get(INTERNAL_GLOBAL) : this.symbols.get(ns);
-			if (targetScope?.has(symName)) return { scope: targetScope, symbol: targetScope.get(symName) as PASymbol };
+			const symbol = targetScope?.get(symName);
+			if (targetScope && symbol) return { scope: targetScope, symbol };
+			if (this.namespaceOwners.get(ns)?.kind === "enum") return undefined;
 		}
 
 		// Search from the local scopes up to the current scope.
@@ -323,6 +390,7 @@ export class PASymbolTable {
 		source: SymbolSource,
 		isLabelOrOptions: boolean | { nonVolatile?: boolean; computed?: boolean } = false,
 	): PASymbol {
+		this.rejectEnumWrite(constantName, source);
 		const isLabel = isLabelOrOptions === true;
 		const { nonVolatile = false, computed = false } = typeof isLabelOrOptions === "boolean" ? {} : isLabelOrOptions;
 		let scope: Map<string, PASymbol> | undefined;
@@ -345,22 +413,7 @@ export class PASymbolTable {
 		const site = this.symbolSite(source);
 		if (existing) {
 			// A pass-two definition may resolve its own value, but cannot take over another symbol.
-			const sameOrigin =
-				existing.includeStack.length === site.includeStack.length &&
-				existing.includeStack.every((frame, i) => {
-					const other = site.includeStack[i];
-					return frame.file === other?.file && frame.line === other?.line && frame.column === other?.column && frame.macro === other?.macro;
-				});
-			if (
-				!computed ||
-				this.pass !== 2 ||
-				!existing.isComputedConstant ||
-				existing.definedInPass !== 1 ||
-				existing.source !== site.source ||
-				existing.line !== site.line ||
-				existing.column !== site.column ||
-				!sameOrigin
-			)
+			if (!computed || this.pass !== 2 || !existing.isComputedConstant || existing.definedInPass !== 1 || !sameDefinition(existing, site))
 				throw this.redefinitionError(existing);
 		}
 		const symbol: PASymbol = {
@@ -401,6 +454,7 @@ export class PASymbolTable {
 	}
 
 	defineVariable(variableName: string, value: SymbolValue, source: SymbolSource, nonVolatile = false) {
+		this.rejectEnumWrite(variableName, source);
 		const ns = this.assignmentScope(nonVolatile);
 
 		const scope = this.symbols.get(ns);
@@ -424,6 +478,7 @@ export class PASymbolTable {
 	}
 
 	assignVariable(variableName: string, value: SymbolValue) {
+		this.rejectEnumWrite(variableName);
 		const symbolData = this.findSymbol(variableName);
 
 		let scope: Map<string, PASymbol> | undefined;
@@ -453,6 +508,7 @@ export class PASymbolTable {
 	}
 
 	updateSymbol(symbolName: string, value: SymbolValue, nonVolatile = false) {
+		this.rejectEnumWrite(symbolName);
 		let scope: Map<string, PASymbol> | undefined;
 		let name = "";
 		let ns = "";
@@ -557,6 +613,14 @@ export class PASymbolTable {
 		return this.lookup(symbolName)?.value;
 	}
 
+	enumValues(name: string): SymbolValue[] | undefined {
+		const key = name.toUpperCase();
+		const owner = this.namespaceOwners.get(key);
+		if (owner?.kind !== "enum" || !owner.complete) return undefined;
+		const scope = this.symbols.get(key);
+		return scope && Array.from(scope.values(), (member) => member.value);
+	}
+
 	/**
 	 * Whether the symbol is defined at this point of the source: pass 2 still has every symbol of pass 1,
 	 * so one defined further down isn't, as in pass 1. Both passes take the same `.if .undef(X)` branch.
@@ -573,7 +637,7 @@ export class PASymbolTable {
 		if (name.includes("::")) {
 			const [ns, symName] = name.split("::") as [string, string];
 			const targetScope = ns.toLowerCase() === "global" ? this.symbols.get(INTERNAL_GLOBAL) : this.symbols.get(ns);
-			if (targetScope?.has(symName)) return targetScope.get(symName);
+			if (this.namespaceOwners.get(ns)?.kind === "enum" || targetScope?.has(symName)) return targetScope?.get(symName);
 		}
 
 		// Search from the local scopes up to the current scope.

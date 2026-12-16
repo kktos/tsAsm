@@ -1,12 +1,13 @@
 import type { EvaluatorHost } from "../../assembler/expression.types";
 import { RelocValue, relocatableArgumentMessage } from "../../assembler/reloc-value.class";
-import type { PASymbolTable } from "../../assembler/symbol.class";
+import type { PASymbolTable, SymbolValue } from "../../assembler/symbol.class";
 import { AsmError } from "../../utils/error.utils";
 import type { Token } from "../lexer/lexer.class";
 import { arrayFunction } from "./array.function";
 import { bankbyteFunction } from "./bankbyte.function";
 import { ceilFunction } from "./ceil.function";
 import { defFunctions } from "./def.function";
+import { extremaFunction } from "./extrema.function";
 import { floorFunction } from "./floor.function";
 import { hasFunction } from "./has.function";
 import { hexFunction } from "./hex.function";
@@ -54,6 +55,10 @@ export class FunctionDispatcher {
 	/** Whether the argument at `index` of the function is a function, written by its name: see `IFunctionDef.functionArg`. */
 	public isFunctionArgument(name: string, index: number): boolean {
 		return this.functions.get(name.toUpperCase())?.functionArg === index;
+	}
+
+	public takesCollectionArgument(name: string): boolean {
+		return this.functions.get(name.toUpperCase())?.collectionArgument ?? false;
 	}
 
 	/** The functions, for an editor: their names, parameters and descriptions. */
@@ -208,6 +213,8 @@ export class FunctionDispatcher {
 		this.register("CEIL", { handler: ceilFunction, minArgs: 1, maxArgs: 1, parameters: ["n"], description: "`n` rounded up." });
 		this.register("FLOOR", { handler: floorFunction, minArgs: 1, maxArgs: 1, parameters: ["n"], description: "`n` rounded down." });
 		this.register("ROUND", { handler: roundFunction, minArgs: 1, maxArgs: 1, parameters: ["n"], description: "`n` rounded to the nearest integer." });
+		this.register("MIN", extremaFunction("MIN", Math.min));
+		this.register("MAX", extremaFunction("MAX", Math.max));
 		this.register(
 			"SEGMENT",
 			segmentFunction((name) => this.host.findSegment(name)),
@@ -225,6 +232,7 @@ export class FunctionDispatcher {
 		resolver?: SymbolResolver,
 		allowForwardRef = false,
 		call?: FunctionCaller,
+		resolveElement?: (value: SymbolValue) => SymbolValue,
 	): void {
 		const funcDef = this.functions.get(name.toUpperCase());
 		if (!funcDef) throw AsmError.at(`Unknown function '${name}'.`, token);
@@ -232,6 +240,13 @@ export class FunctionDispatcher {
 		// Centralized argument count validation
 		if (argCount < funcDef.minArgs || argCount > funcDef.maxArgs)
 			throw AsmError.at(`Function '${name}' expects between ${funcDef.minArgs} and ${funcDef.maxArgs} arguments, but got ${argCount}.`, token);
+
+		const last = stack.at(-1);
+		if (funcDef.collectionArgument && argCount === 1 && Array.isArray(last)) {
+			stack.pop();
+			for (const element of last) stack.push(resolveElement ? resolveElement(element) : element);
+			argCount = last.length;
+		}
 
 		if (!funcDef.relocatable) {
 			const relocatable = stack.slice(stack.length - argCount).find((arg) => arg instanceof RelocValue);
