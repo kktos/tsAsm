@@ -1,5 +1,10 @@
 # tsAsm — changelog
 
+## 2.3.0
+
+- Added `.min()` and `.max()` for one or more numeric arguments, a single non-empty array of numbers, or a single non-empty enum by name.
+- The first `.enum` or `.namespace` declaration owns its name regardless of case. A namespace can be reopened. An enum can only have members defined in its original declaration, and qualified reads such as `Color::red` still work.
+
 ## 2.2.0
 
 - Named enums accept commas or line breaks between members, including an optional trailing comma. For example, `.enum Mode { idle, running = 4, paused }` defines `Mode::idle`, `Mode::running`, and `Mode::paused`.
