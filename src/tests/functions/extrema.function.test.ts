@@ -23,14 +23,10 @@ describe.each([
 		).toEqual([extreme, extreme, 4, character, character]);
 	});
 
-	it("compares only the declared enum members", () => {
+	it("compares the declared enum members", () => {
 		expect(
 			assemble(`
 				.enum Bounds { high = 9, low = 2, mid = 7 }
-				.namespace Bounds
-					otherLow .equ 1
-					otherHigh .equ 10
-				.end namespace
 				.db .${fn}(bounds), .${fn}(Bounds::low, Bounds::high)
 				.macro emit value
 					.db .${fn}(value)

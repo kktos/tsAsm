@@ -24,7 +24,7 @@ export class NamespaceDirective implements IDirective {
 			return;
 		}
 
-		const ns = parser.identifier().value;
+		const name = parser.identifier();
 
 		const metadata: Record<string, SymbolValue> = {};
 		while (parser.isIdentifier() && parser.peek()?.line === directive.line) {
@@ -41,6 +41,6 @@ export class NamespaceDirective implements IDirective {
 
 		if (!parser.isEOS() && parser.peek()?.line === directive.line) throw new Error("Unexpected token after the .NAMESPACE name.");
 
-		this.assembler.symbolTable.pushNamespace(ns, metadata);
+		this.assembler.symbolTable.pushNamespace(name.value, metadata, { filename: context.filename, line: name.line, column: name.column });
 	}
 }

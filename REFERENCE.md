@@ -224,6 +224,8 @@ The same enum can be written on one line as `.enum Color { black, red = 5, white
 
 Numbering starts at 0 and continues at the previous member's value plus 1. Explicit values must be safe integers, including negative values. Their expressions can use symbols already defined, including earlier members by their unqualified names. Member names are case-insensitive and must be unique in the namespace. Different members may share a value. The declaration emits no bytes.
 
+The first `.enum` or `.namespace` declaration owns the name, regardless of case. An enum name can be declared only once, and only its declaration can define members. Use qualified names such as `Color::red` to read members from outside the declaration.
+
 ## Program counter and segments
 
 `*` and `.pc` give the current address.
@@ -696,7 +698,7 @@ The body reads the symbols around it. An assignment in the body, `=` or `.let`, 
 
 ## Namespaces
 
-Symbols defined inside `.namespace <name>` … `.end namespace` belong to that namespace. Use `<namespace>::<symbol>` to reach them from outside. The default namespace is `global`.
+Symbols defined inside `.namespace <name>` … `.end namespace` belong to that namespace. Use `<namespace>::<symbol>` to reach them from outside. The default namespace is `global`. A namespace can be reopened by name. [Enums](#enums) and namespaces share the same case-insensitive names, so whichever is declared first owns the name.
 
 ```as
 .namespace loader
@@ -871,32 +873,108 @@ Read-only values, prefixed with a dot glued to the name: `.pc`, not `. pc`.
 
 A call is the dot, the name and the `(` glued: `.len("AB")`. `.len ("AB")` and `. len("AB")` are errors.
 
-| Function                                   | Returns                                                                                                                                                                                                                                                                                                                                                                  |
-| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `.len(<array or string>)`                  | Its length                                                                                                                                                                                                                                                                                                                                                               |
-| `.def(<symbol>)`, `.undef(<symbol>)`       | `1` if the symbol, function or macro is defined (`.def`) or not (`.undef`) at this point of the source, else `0`: one defined further down isn't yet. The name is written as is, `.def(X)`, never evaluated; in a macro, `.def(param)` checks the name passed. Any other expression gives the name: `.def("utils::getKey")`, `.def((name))` for the name held by `name`. |
-| `.label(<name>)`                           | The address of the label with that name                                                                                                                                                                                                                                                                                                                                  |
-| `.size(<struct>)`                          | A [struct](#structs)'s size, or an instance's: `.size(Sprite)`, `.size(player)`                                                                                                                                                                                                                                                                                          |
-| `.has(<object>, <key>)`                    | `1` if the object has the field `key`, a string, as written (`.has(cfg, "kind")`), else `0`                                                                                                                                                                                                                                                                              |
-| `.type(<value>)`                           | `"number"`, `"string"`, `"array"` or `"object"`                                                                                                                                                                                                                                                                                                                          |
-| `.hex(<value> [, <digits>])`               | The value as a hexadecimal string, on as many digits as the bytes holding it (2, 4, 6 or 8: `.hex($10000)` is `"$010000"`), or at least `<digits>`: `.hex(10, 4)` is `"$000A"`. A negative value gives its two's complement: `.hex(-1)` is `"$FF"`                                                                                                                       |
-| `.str(<value> [, <radix>])`                | A number as a string, in `radix` (10 by default, 2 to 36: `.str(255, 16)` is `"FF"`), or a string as is                                                                                                                                                                                                                                                                  |
-| `.pad(<value>, <width> [, <fill>])`        | The value (string or number) padded with `fill` (space by default) to `width` characters: on the left for a positive width, `.pad(25, 4)` is `"  25"`, on the right for a negative one, `.pad("AB", -4)` is `"AB  "`. A longer value is kept whole                                                                                                                       |
-| `.json(<value>)`                           | The value as a JSON string                                                                                                                                                                                                                                                                                                                                               |
-| `.lobyte(<value>)`, `.hibyte(<value>)`     | Low byte, high byte                                                                                                                                                                                                                                                                                                                                                      |
-| `.bankbyte(<value>)`, `.bkbyte(<value>)`   | Bank byte, bits 16–23, as unary `^`                                                                                                                                                                                                                                                                                                                                      |
-| `.floor(<n>)`, `.ceil(<n>)`, `.round(<n>)` | `n` rounded down, up, or to the nearest integer                                                                                                                                                                                                                                                                                                                          |
-| `.min(<value>, …)`, `.max(<value>, …)`     | The smallest or largest of the values. Pass one or more numbers, a single non-empty array of numbers, or a single non-empty [enum](#enums) by name.                                                                                                                                                                                                                      |
-| `.iif(<condition>, <then>, <else>)`        | `then` if the condition is not `0`, else `else`                                                                                                                                                                                                                                                                                                                          |
-| `.array(<item>, …)`                        | A new array                                                                                                                                                                                                                                                                                                                                                              |
-| `.push(<array>, <item>, …)`                | The array, with the items added at the end                                                                                                                                                                                                                                                                                                                               |
-| `.pop(<array>)`                            | The last item, removed from the array                                                                                                                                                                                                                                                                                                                                    |
-| `.range(<start>, <count> [, <step>])`      | An array of `count` numbers from `start`, `step` apart (1 by default): see [Building an array](#building-an-array)                                                                                                                                                                                                                                                       |
-| `.map(<array>, <function>)`                | A new array, of the function's value for each element: see [Building an array](#building-an-array)                                                                                                                                                                                                                                                                       |
-| `.split(<string> [, <separator>])`         | An array of the parts (separator: space by default)                                                                                                                                                                                                                                                                                                                      |
-| `.join(<array>, <separator>)`              | A string of the items joined by the separator                                                                                                                                                                                                                                                                                                                            |
-
-`.min(8, 3, 5)` gives `3` and `.max([8, 3, 5])` gives `8`. `.max(Color)` gives the largest member value of the enum `Color`. Each argument in a call with multiple arguments must be numeric, including qualified enum members such as `Color::red`. A one-character string counts as its character code.
+<table>
+  <thead>
+    <tr>
+      <th width="320" align="left">Function</th>
+      <th align="left">Returns</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>.len(&lt;array or string&gt;)</code></td>
+      <td>Its length</td>
+    </tr>
+    <tr>
+      <td><code>.def(&lt;symbol&gt;)</code>, <code>.undef(&lt;symbol&gt;)</code></td>
+      <td><code>1</code> if the symbol, function or macro is defined (<code>.def</code>) or not (<code>.undef</code>) at this point of the source, else <code>0</code>: one defined further down isn't yet. The name is written as is, <code>.def(X)</code>, never evaluated; in a macro, <code>.def(param)</code> checks the name passed. Any other expression gives the name: <code>.def("utils::getKey")</code>, <code>.def((name))</code> for the name held by <code>name</code>.</td>
+    </tr>
+    <tr>
+      <td><code>.label(&lt;name&gt;)</code></td>
+      <td>The address of the label with that name</td>
+    </tr>
+    <tr>
+      <td><code>.size(&lt;struct&gt;)</code></td>
+      <td>A <a href="#structs">struct</a>'s size, or an instance's: <code>.size(Sprite)</code>, <code>.size(player)</code></td>
+    </tr>
+    <tr>
+      <td><code>.has(&lt;object&gt;, &lt;key&gt;)</code></td>
+      <td><code>1</code> if the object has the field <code>key</code>, a string, as written (<code>.has(cfg, "kind")</code>), else <code>0</code></td>
+    </tr>
+    <tr>
+      <td><code>.type(&lt;value&gt;)</code></td>
+      <td><code>"number"</code>, <code>"string"</code>, <code>"array"</code> or <code>"object"</code></td>
+    </tr>
+    <tr>
+      <td><code>.hex(&lt;value&gt; [, &lt;digits&gt;])</code></td>
+      <td>The value as a hexadecimal string, on as many digits as the bytes holding it (2, 4, 6 or 8: <code>.hex($10000)</code> is <code>"$010000"</code>), or at least <code>&lt;digits&gt;</code>: <code>.hex(10, 4)</code> is <code>"$000A"</code>. A negative value gives its two's complement: <code>.hex(-1)</code> is <code>"$FF"</code></td>
+    </tr>
+    <tr>
+      <td><code>.str(&lt;value&gt; [, &lt;radix&gt;])</code></td>
+      <td>A number as a string, in <code>radix</code> (10 by default, 2 to 36: <code>.str(255, 16)</code> is <code>"FF"</code>), or a string as is</td>
+    </tr>
+    <tr>
+      <td><code>.pad(&lt;value&gt;, &lt;width&gt; [, &lt;fill&gt;])</code></td>
+      <td>The value (string or number) padded with <code>fill</code> (space by default) to <code>width</code> characters: on the left for a positive width, <code>.pad(25, 4)</code> is <code>"  25"</code>, on the right for a negative one, <code>.pad("AB", -4)</code> is <code>"AB  "</code>. A longer value is kept whole</td>
+    </tr>
+    <tr>
+      <td><code>.json(&lt;value&gt;)</code></td>
+      <td>The value as a JSON string</td>
+    </tr>
+    <tr>
+      <td><code>.lobyte(&lt;value&gt;)</code>, <code>.hibyte(&lt;value&gt;)</code></td>
+      <td>Low byte, high byte</td>
+    </tr>
+    <tr>
+      <td><code>.bankbyte(&lt;value&gt;)</code>, <code>.bkbyte(&lt;value&gt;)</code></td>
+      <td>Bank byte, bits 16–23, as unary <code>^</code></td>
+    </tr>
+    <tr>
+      <td><code>.floor(&lt;n&gt;)</code>, <code>.ceil(&lt;n&gt;)</code>, <code>.round(&lt;n&gt;)</code></td>
+      <td><code>n</code> rounded down, up, or to the nearest integer</td>
+    </tr>
+    <tr>
+      <td><code>.min(&lt;value&gt;, …)</code></td>
+      <td>The smallest of the values. Pass one or more numbers, a single non-empty array of numbers, or a single non-empty <a href="#enums">enum</a> by name.</td>
+    </tr>
+    <tr>
+      <td><code>.max(&lt;value&gt;, …)</code></td>
+      <td>The largest of the values. Pass one or more numbers, a single non-empty array of numbers, or a single non-empty <a href="#enums">enum</a> by name.</td>
+    </tr>
+    <tr>
+      <td><code>.iif(&lt;condition&gt;, &lt;then&gt;, &lt;else&gt;)</code></td>
+      <td><code>then</code> if the condition is not <code>0</code>, else <code>else</code></td>
+    </tr>
+    <tr>
+      <td><code>.array(&lt;item&gt;, …)</code></td>
+      <td>A new array</td>
+    </tr>
+    <tr>
+      <td><code>.push(&lt;array&gt;, &lt;item&gt;, …)</code></td>
+      <td>The array, with the items added at the end</td>
+    </tr>
+    <tr>
+      <td><code>.pop(&lt;array&gt;)</code></td>
+      <td>The last item, removed from the array</td>
+    </tr>
+    <tr>
+      <td><code>.range(&lt;start&gt;, &lt;count&gt; [, &lt;step&gt;])</code></td>
+      <td>An array of <code>count</code> numbers from <code>start</code>, <code>step</code> apart (1 by default): see <a href="#building-an-array">Building an array</a></td>
+    </tr>
+    <tr>
+      <td><code>.map(&lt;array&gt;, &lt;function&gt;)</code></td>
+      <td>A new array, of the function's value for each element: see <a href="#building-an-array">Building an array</a></td>
+    </tr>
+    <tr>
+      <td><code>.split(&lt;string&gt; [, &lt;separator&gt;])</code></td>
+      <td>An array of the parts (separator: space by default)</td>
+    </tr>
+    <tr>
+      <td><code>.join(&lt;array&gt;, &lt;separator&gt;)</code></td>
+      <td>A string of the items joined by the separator</td>
+    </tr>
+  </tbody>
+</table>
 
 ### Building an array
 

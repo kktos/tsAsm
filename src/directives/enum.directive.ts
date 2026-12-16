@@ -30,30 +30,26 @@ export class EnumDirective implements IDirective {
 		const { parser, symbolTable, lister } = this.runtime;
 		const [name, extra] = parser.getInstructionTokens(directive);
 		if (name?.type !== "IDENTIFIER") throw AsmError.at(".ENUM needs a name.", name ?? directive);
+		if (name.value.includes("::")) throw AsmError.at("An enum name must be unqualified.", name);
 		if (extra) throw AsmError.at("Expected an enum block after its name.", extra);
 		if (name.value === "GLOBAL") throw AsmError.at("GLOBAL is reserved for the global namespace.", name);
 		const body = parser.getDirectiveBlockTokens(directive.value);
 		lister.directive(directive, name.raw ?? name.value);
-		symbolTable.pushNamespace(name.value);
-		const members: string[] = [];
-		let next = 0;
-		try {
+		symbolTable.withEnum(name.value, { filename: context.filename, line: name.line, column: name.column }, () => {
+			let next = 0;
 			for (const [member, equals, ...expression] of enumMembers(body)) {
 				if (member?.type !== "IDENTIFIER") throw AsmError.at("Expected an enum member name.", member ?? directive);
+				if (member.value.includes("::")) throw AsmError.at("An enum member name must be unqualified.", member);
 				if (equals && (equals.type !== "OPERATOR" || equals.value !== "=")) throw AsmError.at("Expected '=' after the enum member name.", equals);
 				if (equals && !expression.length) throw AsmError.at("Missing expression.", equals);
 				const value = equals ? this.runtime.evaluator.evaluate(expression, { ...context, allowForwardRef: false }) : next;
 				if (typeof value !== "number" || !Number.isSafeInteger(value))
 					throw AsmError.at("An enum value must be a safe integer.", expression[0] ?? member);
 				symbolTable.defineConstant(member.value, value, { filename: context.filename, line: member.line, column: member.column }, { computed: true });
-				members.push(member.value);
 				lister.symbol(member.raw ?? member.value, value);
 				next = value + 1;
 			}
-			symbolTable.registerEnum(name.value, members);
-		} finally {
-			symbolTable.popNamespace();
-		}
+		});
 	}
 }
 
