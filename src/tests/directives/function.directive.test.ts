@@ -521,7 +521,7 @@ describe("Directive: .function, the block form", () => {
 			).toThrow("Undefined symbol 'TMP'.");
 		});
 
-		it("should not let .let assign a symbol of a namespace", () => {
+		it("rejects qualified names in .let inside a function", () => {
 			expect(() =>
 				assemble(`
 				.function f() {
@@ -530,7 +530,7 @@ describe("Directive: .function, the block form", () => {
 				}
 				.db f()
 			`),
-			).toThrow("A function's variables are its own: it can't assign 'global::x'.");
+			).toThrow("Invalid identifier for symbol name: global::x.");
 		});
 
 		it("should run with the local options of where it's defined", () => {

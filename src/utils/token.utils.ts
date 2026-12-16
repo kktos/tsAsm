@@ -1,5 +1,19 @@
 import type { Token } from "../shared/lexer/lexer.class";
 
+/** Groups a tokenized block by source line. */
+export function* tokensByLine(tokens: Token[]): Generator<Token[]> {
+	let line: Token[] = [];
+	for (const token of tokens) {
+		if (token.type === "EOF") continue;
+		if (line.length && token.line !== line[0]?.line) {
+			yield line;
+			line = [];
+		}
+		line.push(token);
+	}
+	if (line.length) yield line;
+}
+
 /** +1 for a `(` or `[` operator, -1 for a `)` or `]`, else 0: a comma only separates arguments outside them. A string `"("` isn't one. */
 export function nestingDelta(token: Token): number {
 	if (token.type !== "OPERATOR") return 0;

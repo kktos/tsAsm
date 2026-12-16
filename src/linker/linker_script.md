@@ -29,30 +29,75 @@ Without a script, the segments are written directly to `output.object.path`, eac
 
 ## Example
 
-A 64-byte ROM: the code, then the other segments, then the 6 bytes of `VECTORS` at the very end, and a signature at offset `$20`.
+A 1 KB (1024 bytes) ROM, mapped at `$FC00-$FFFF`, in five segments:
+
+- a 16-byte header at the start of the ROM (`$FC00`);
+- `CODE` just after it, at `$FC10`;
+- three data segments, `DATA1`, `DATA2` and `DATA3`, at `$FD00`, `$FD40` and `$FD80`;
+- `VECTORS`, the 6 bytes of the 6502's vectors, at the very end (`$FFFA`).
+
+The header holds the size of `CODE`, the total size of the data, and the entry point. A segment's size is known from the start, declared in the project file, so the script doesn't wait for the segments to be written: it adds up the sizes of the data segments first, and writes the header first.
 
 ```as
-# 64-byte ROM: code and data first, vectors in the last 6 bytes
-.OUTPUT "game.rom" FIXED 64 PAD $FF
+# 1 KB ROM mapped at $FC00-$FFFF
+.OUTPUT "game.rom" FIXED 1024 PAD $FF
+
+# Segment sizes are known before anything is written: sum the DATA ones
+dataSize = 0
+.FOR s OF .UNWRITTEN_SEGMENTS
+	.IF s.name != "CODE" && s.name != "VECTORS"
+		dataSize = dataSize + s.size
+	.END
+.END
+
+.WRITE STRING "GAME"
+.WRITE BYTE 1                           # format version
+.WRITE BYTE 0
+.WRITE WORD .segment("CODE").size
+.WRITE WORD dataSize
+.WRITE WORD .symbol("reset")            # the entry point
+.FILL 4, 0                              # reserved
 
 .WRITE SEGMENT "CODE"
 .FOR s OF .UNWRITTEN_SEGMENTS
 	.IF s.name != "VECTORS"
+		.FILL s.start - $FC00 - .PC, $FF    # up to the segment address
 		.LOG "adding ", s.name, " at ", .PC
 		.WRITE SEGMENT(s.name)
 	.END
 .END
 
-.IF .PC > 64 - 6
-	.ERROR "code and data overlap the vectors"
+.IF .PC > 1024 - 6
+	.ERROR "data overlap the vectors"
 .END
-.FILL 64 - 6 - .PC, $FF
-.WRITE SEGMENT "VECTORS"
-
-.SECTION SIGNATURE AT $20
-.WRITE STRING "GAME"
-.WRITE BYTE 1
+.WRITE SEGMENT "VECTORS" AT 1024 - 6
 ```
+
+Excerpts of `game.rom` (`xxd`): the bytes between are `$FF`, the `PAD` value:
+
+```text
+00000000: 4741 4d45 0100 3000 6000 10fc 0000 0000  GAME..0.`.......   <- header
+00000010: 78d8 a2ff 9a4c 10fc 40ff ffff ffff ffff  x....L..@.......   <- CODE: sei, cld, ldx #$FF...
+   ...
+00000100: 4441 5441 2031 ffff ffff ffff ffff ffff  DATA 1..........   <- DATA1
+   ...
+00000140: 4441 5441 2032 ffff ffff ffff ffff ffff  DATA 2..........   <- DATA2
+   ...
+00000180: 4441 5441 2033 ffff ffff ffff ffff ffff  DATA 3..........   <- DATA3
+   ...
+000003f0: ffff ffff ffff ffff ffff 18fc 10fc 18fc  ................   <- VECTORS: NMI, RESET, IRQ
+```
+
+The header, byte by byte:
+
+| Offset | Bytes         | Is                                              |
+| ------ | ------------- | ----------------------------------------------- |
+| `$00`  | `47 41 4d 45` | `"GAME"`                                        |
+| `$04`  | `01 00`       | the format version, and a reserved byte         |
+| `$06`  | `30 00`       | the size of `CODE`: `$30` bytes                 |
+| `$08`  | `60 00`       | the size of the data: `$20 + $30 + $10` = `$60` |
+| `$0A`  | `10 fc`       | the entry point, `reset`: `$FC10`               |
+| `$0C`  | `00 00 00 00` | reserved                                        |
 
 ## Source format
 

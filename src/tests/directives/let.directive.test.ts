@@ -23,6 +23,16 @@ function makeAssembler() {
 }
 
 describe(".LET directive", () => {
+	it.each([
+		[".let value 10", ".LET needs '=' between the name and value."],
+		[".let video::width = 40", "Invalid identifier for symbol name: VIDEO::WIDTH."],
+		['.let "video::width" = 40', "Invalid identifier for symbol name: video::width."],
+		['.let "video::screen::width" = 40', "Invalid identifier for symbol name: video::screen::width."],
+	])("rejects malformed syntax in %s", (source, message) => {
+		const { asm } = makeAssembler();
+		expect(() => asm.assemble(source)).toThrow(message);
+	});
+
 	describe("static name", () => {
 		it("should define a symbol with a value", () => {
 			const { asm } = makeAssembler();

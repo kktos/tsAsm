@@ -67,7 +67,7 @@ interface Fields {
 }
 
 const BODY_KINDS = new Set<Block["kind"]>(["macro", "proc", "function", "if", "loop"]);
-const RAW_KINDS = new Set<Block["kind"]>(["define", "hex", "segment"]);
+const RAW_KINDS = new Set<Block["kind"]>(["define", "hex", "segment", "enum"]);
 
 /** `source` laid out in columns. */
 export function formatSource(source: string, options: FormatOptions, isStatement: IsStatement): string {

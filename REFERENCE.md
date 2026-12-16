@@ -5,6 +5,7 @@ The complete syntax of the tsAsm assembler. For installation and command-line us
 - [Source format](#source-format)
 - [Values and expressions](#values-and-expressions)
 - [Symbols and labels](#symbols-and-labels)
+- [Enums](#enums)
 - [Program counter and segments](#program-counter-and-segments)
 - [Data](#data)
 - [Strings](#strings)
@@ -182,9 +183,12 @@ WIDTH = 40              ; a variable
 SIZE = WIDTH * HEIGHT
 
 .let "pos" + "X" = 10   ; a variable too, its name computed from a string expression: defines POSX
+.const "max" + "X" = 39 ; a constant with a computed name: defines MAXX
 ```
 
 `.equ` defines a constant, and so does a label: it can't be defined again (`Symbol 'HEIGHT' redefined.`), and `=` can't change it (`Can't redefine constant 'HEIGHT'.`).
+
+`.const <name> = <value>` defines a constant using the name syntax of `.let`. A bare identifier is the name itself (`.const limit = 10`). Parenthesize a symbol to use the string it holds (`.const (member) = id`). Both directives take an unqualified name. Define `width` inside `.namespace video` and use `video::width` to read it from another namespace.
 
 The project file can define constants too, a build setting such as a disk's size: its `input.symbols` (`DISK_KB: 800`), or `-D DISK_KB=140` on the command line (see the [README](README.md#project-file)). The source starts with them, in the global namespace, in both passes: `.def(DISK_KB)` is 1 from the first line. They are constants as `.equ`'s: defining one again is an error, its note at the project file.
 
@@ -198,6 +202,25 @@ count = count + 1
 ```
 
 A constant, or a variable assigned once, can be used before it's defined. A variable assigned more than once can't: its value there is ambiguous, so `.db v` / `v = 1` / `v = 2` is an error (`Variable 'V' is used before it's assigned, and it's assigned more than once: its value here is ambiguous.`). Assign it before using it.
+
+## Enums
+
+`.enum <name>` defines constants in a namespace of that name. Write one member per line as `name` or `name = expression`. Close the block with `.end` or enclose it in braces.
+
+```as
+.enum Color
+    black
+    red = 5
+    white
+    blue = white + 4
+    green
+.end
+
+    .db Color::black, Color::red, Color::white, Color::blue, Color::green
+    ; 00 05 06 0A 0B
+```
+
+Numbering starts at 0 and continues at the previous member's value plus 1. Explicit values must be safe integers, including negative values. Their expressions can use symbols already defined, including earlier members by their unqualified names. Member names are case-insensitive and must be unique in the namespace. Different members may share a value. The declaration emits no bytes.
 
 ## Program counter and segments
 
@@ -516,6 +539,8 @@ loop:   dex             ; each call has its own LOOP
 
 The body reads the symbols around the call, a macro calling another one included: the inner macro sees the outer one's. An assignment in the body makes a variable of the call, and a variable outside with the same name doesn't change: with `count = 1`, `count` is still 1 after a call whose body says `count = count + 1`. `.let` assigns out of the call, in the scope around it: that's how a macro changes a variable of its caller, `.let count = count + 1`. (A [loop](#loops) has no scope, and a [function](#functions)'s `.let` stays in its call.)
 
+`.const` uses that same scope when a macro defines a constant.
+
 The parameters can also be written in parentheses, and the body in braces:
 
 ```as
@@ -606,7 +631,8 @@ A last parameter written `...name` collects the remaining arguments into an arra
 
 A body only computes its value. It can have:
 
-- assignments, `=` and `.let`: the variables are the call's, even when a symbol outside has the same name. That one is read until the body assigns the name, and doesn't change: with `x = 1`, a body's `x = x + 1` gives 2 at each call, and `x` stays 1. `.let` doesn't reach out of the call either, as it does out of a macro's: `.let "ns::x"` is an error;
+- assignments, `=` and `.let`: the variables are the call's, even when a symbol outside has the same name. That one is read until the body assigns the name, and doesn't change: with `x = 1`, a body's `x = x + 1` gives 2 at each call, and `x` stays 1;
+- `.const` definitions, local to the call;
 - `.if` / `.elseif` / `.else`, `.repeat`, `.for` and `.break`;
 - `.return <expression>`, which ends the call with that value. What follows isn't run. A body that ends without one is an error (`Function 'f' ends without .return.`), as is a `.return` out of a function;
 - `.error`, `.warning`, `.log` and `.assert`.

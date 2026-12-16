@@ -2,7 +2,7 @@
  * blocks.ts
  *
  * * The blocks of a source, read from its text as the parser reads them: `.macro`, `.proc`, `.function`, `.if`,
- *   `.repeat`, `.for`, `.struct` up to their `.end` or in `{ }`, `.namespace` up to `.end namespace`, the raw blocks of
+ *   `.repeat`, `.for`, `.struct`, `.enum` up to their `.end` or in `{ }`, `.namespace` up to `.end namespace`, the raw blocks of
  *   `.define` and `.hex`, and the `.segment` selections. Their extents, which the assembly doesn't tell.
  * * From the text alone: it works while a file doesn't assemble, and for a file in no project.
  * * Without the vscode module: shared by the VS Code extension and the CLI.
@@ -10,7 +10,7 @@
 
 import { blankComments } from "./comments";
 
-export type BlockKind = "macro" | "proc" | "function" | "namespace" | "if" | "loop" | "struct" | "define" | "hex" | "segment";
+export type BlockKind = "macro" | "proc" | "function" | "namespace" | "if" | "loop" | "struct" | "enum" | "define" | "hex" | "segment";
 
 /** A line and a column, from 1. */
 export interface Position {
@@ -90,6 +90,7 @@ const BLOCK_KINDS: Record<string, BlockKind> = {
 	FOR: "loop",
 	REPEAT: "loop",
 	STRUCT: "struct",
+	ENUM: "enum",
 };
 
 /** An open block: how it's closed, `.end` or `}`; a namespace by `.end namespace`, `.namespace global` or the file's end. */
@@ -255,7 +256,7 @@ export function scanBlocks(source: string): Block[] {
 		if (!kind) return false;
 		// `.function f(x) = x * 2` is one line.
 		if (kind === "function" && operands.some((token) => token.text.includes("="))) return false;
-		const named = kind === "macro" || kind === "proc" || kind === "function" || kind === "struct";
+		const named = kind === "macro" || kind === "proc" || kind === "function" || kind === "struct" || kind === "enum";
 		open.push({ block: block(kind, named ? operands[0] : undefined), closer: braced ? "brace" : "end" });
 		return braced;
 	}
