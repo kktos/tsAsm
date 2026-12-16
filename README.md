@@ -16,8 +16,9 @@ pnpm build
 ```
 
 The build produces the command-line tool `dist/tsasm` and the library bundle `dist/libtsasm.js`.
-Every build (`build`, `build:cli`, `build:lib`) first increments the patch number of the version in `package.json` (2.0.0 → 2.0.1); `pnpm version:bump` does only that.
 `dist/tsasm` is a single file that only needs Node.js.
+
+tsAsm uses `MAIN.SUB.COMP` in `package.json`. `MAIN` is currently `2`. Each new feature increments `SUB` and resets `COMP` to `0`. The `build`, `build:cli`, and `build:lib` commands increment `COMP` before compiling, for example from `2.2.0` to `2.2.1`. `pnpm version:bump` increments `COMP` on its own.
 
 To run it as a `tsasm` command from any directory (macOS, Linux or Windows):
 
