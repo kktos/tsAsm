@@ -2,7 +2,7 @@ import type { LocalOptions } from "../../assembler/options";
 import type { Parser } from "../../assembler/parser.class";
 import type { PASymbolTable } from "../../assembler/symbol.class";
 import type { ILister } from "../../helpers/lister.class";
-import type { ScalarToken, Token } from "../../shared/lexer/lexer.class";
+import type { NameLookupScope, ScalarToken, Token } from "../../shared/lexer/lexer.class";
 import { AsmError } from "../../utils/error.utils";
 import { nestingDelta } from "../../utils/token.utils";
 import type { MacroDefinition } from "./macro.interface";
@@ -27,6 +27,8 @@ export class MacroHandler {
 		private readonly substituteArgs?: (tokens: Token[], macroArgs: Map<string, Token[]>) => Token[],
 		/** Sets the local options for a macro body, until the function it returns. None in a link script, without `.option`. */
 		private readonly useLocalOptions?: (options: LocalOptions) => () => void,
+		/** Sets the local-label anchor for a namespaced macro and returns a function to restore the caller's anchor. */
+		private readonly useLabel?: (label: string | null) => () => void,
 	) {}
 
 	/** At the start of a pass: the expansions are numbered from 0 again, so pass 2 finds pass 1's scopes. */
@@ -68,7 +70,7 @@ export class MacroHandler {
 	}
 
 	/** Expands a macro by injecting its tokens into the stream with argument substitution. */
-	public expandMacro(macroToken: ScalarToken, definition = this.lookupMacro(macroToken.value)) {
+	public expandMacro(macroToken: ScalarToken, definition = this.lookupMacro(macroToken.value), currentLabel?: string | null) {
 		if (!definition) throw new Error(`Macro '${macroToken.value}' not defined.`);
 		const macroName = definition.name;
 
@@ -85,11 +87,16 @@ export class MacroHandler {
 		const substituteArgs = this.substituteArgs;
 		if (callerArgs && substituteArgs) passedArgsArray = passedArgsArray.map((argTokens) => substituteArgs(argTokens, callerArgs));
 
-		const macroArgs = new Map<string, Token[]>();
+		if (definition.definitionScope) {
+			const argumentScope: NameLookupScope = { scopes: this.symbolTable.captureScopes(), currentLabel };
+			passedArgsArray = passedArgsArray.map((tokens) => {
+				// Forwarded tokens keep the scope of the expression they came from.
+				const scoped = tokens.map((token) => (token.argumentScope ? token : { ...token, argumentScope }));
+				return isTextArg(tokens) ? markAsText(scoped) : scoped;
+			});
+		}
 
-		// Pass 2 gets back the symbols pass 1 defined in this call: its body can use them before defining them.
-		const scopeName = `@@macro_${macroName}_${macroToken.line}#${this.expansionCount++}__`;
-		this.symbolTable.restoreAndPushScope(scopeName, `macro ${macroToken.raw ?? macroName}`);
+		const macroArgs = new Map<string, Token[]>();
 
 		// Argument validation and mapping
 		if (definition.restParameter) {
@@ -139,7 +146,12 @@ export class MacroHandler {
 
 		this.lister.macro(macroToken.raw as string, passedArgsArray);
 
-		// The body runs as written, wherever it's called: with the local options where the macro is defined.
+		const { definitionScope } = definition;
+		const restoreScopes = definitionScope && this.symbolTable.useScopes(definitionScope.scopes);
+		const restoreLabel = definitionScope && this.useLabel?.(definitionScope.currentLabel ?? null);
+		// Pass 2 gets back the symbols pass 1 defined in this call: its body can use them before defining them.
+		const scopeName = `@@macro_${macroName}_${macroToken.line}#${this.expansionCount++}__`;
+		this.symbolTable.restoreAndPushScope(scopeName, `macro ${macroToken.raw ?? macroName}`);
 		const restoreOptions = this.useLocalOptions?.(definition.options);
 
 		this.parser.pushTokenStream({
@@ -149,6 +161,8 @@ export class MacroHandler {
 			macroCall: macroToken,
 			onEndOfStream: () => {
 				this.symbolTable.popScope({ wannaSave: true });
+				restoreScopes?.();
+				restoreLabel?.();
 				restoreOptions?.();
 			},
 		});

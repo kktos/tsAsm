@@ -71,23 +71,99 @@ describe("Macro Handling", () => {
 			expect(assembler.link()).toEqual([1, 1]);
 		});
 
+		it("uses the defining namespace for the body and keeps the scopes of forwarded arguments", () => {
+			const { assembler } = setup();
+			assembler.assemble(`
+.namespace prodos
+MLI .equ $BF00
+QUIT_CMD .equ $65
+adjustment .equ 1
+.macro ::callmli command, address
+    jsr MLI
+    .db command
+    .dw address
+.end
+.macro ::quit address
+    callmli QUIT_CMD, address + adjustment
+.end
+.end namespace
+
+.namespace client
+QUIT_CMD .equ $42
+adjustment .equ 9
+    prodos::quit params + QUIT_CMD
+    .db QUIT_CMD
+params: .db 0
+.end namespace
+`);
+			expect(assembler.link()).toEqual([0x20, 0x00, 0xbf, 0x65, 0x4a, 0x10, 0x42, 0]);
+		});
+
+		it("resolves scoped names, functions and text operands passed by the caller", () => {
+			const { assembler } = setup();
+			assembler.assemble(`
+.namespace library
+value .equ $99
+.function transform(n) = n + 10
+.macro ::emit name, fn, operand
+    .db .def(name), .map([2], fn)[0]
+    lda operand
+.end
+.end namespace
+.namespace caller
+defined_here .equ 1
+value .equ $12
+.function transform(n) = n + 3
+    library::emit defined_here, transform, {value,x}
+.end namespace
+`);
+			expect(assembler.link()).toEqual([1, 5, 0xb5, 0x12]);
+		});
+
+		it("keeps local label references in the caller and restores the caller's label after expansion", () => {
+			const { assembler } = setup();
+			assembler.assemble(`
+.namespace library
+anchor:
+:near:
+.macro ::emit target
+    .dw :near
+inside:
+    .dw target
+.end
+.end namespace
+
+.namespace caller
+outside:
+    .db 0
+:near:
+    library::emit :near
+    .dw :near
+.end namespace
+`);
+			expect(assembler.link()).toEqual([0, 0x00, 0x10, 0x01, 0x10, 0x01, 0x10]);
+		});
+
 		it("preserves explicitly qualified names and ordinary definitions inside a namespace", () => {
 			const { assembler } = setup();
 			assembler.assemble(`
 .namespace prodos
+command .equ 2
 .macro local value {
     .db value
 }
-.macro prodos::quit {
-    .db 2
+.macro prodos::quit value {
+    .db command, value
 }
 .if .undef(quit)
-    prodos::quit
+    prodos::quit command
 .end
 .end namespace
+command .equ 3
+    prodos::quit command
     local(1)
 `);
-			expect(assembler.link()).toEqual([2, 1]);
+			expect(assembler.link()).toEqual([2, 2, 2, 3, 1]);
 		});
 
 		it("rejects a declaration with :: in the global namespace", () => {

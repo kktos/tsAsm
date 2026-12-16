@@ -189,6 +189,16 @@ export class Assembler {
 			options?.maxMacroDepth,
 			(tokens, macroArgs) => this.substituteArgument(tokens, macroArgs),
 			(options) => this.useLocalOptions(options),
+			(label) => {
+				const previous = this.lastGlobalLabel;
+				const previousLine = this.lastGlobalLabelLine;
+				this.lastGlobalLabel = label;
+				this.lastGlobalLabelLine = -1;
+				return () => {
+					this.lastGlobalLabel = previous;
+					this.lastGlobalLabelLine = previousLine;
+				};
+			},
 		);
 		this.errorLocator = new ErrorLocator(this.parser, this.macroHandler, () => this.statementToken, this.streamManager);
 
@@ -727,7 +737,7 @@ export class Assembler {
 					// PRIORITY 1: MACRO
 					const definition = this.macroHandler.lookupMacro(token.value);
 					if (definition) {
-						this.macroHandler.expandMacro(token, definition);
+						this.macroHandler.expandMacro(token, definition, this.lastGlobalLabel);
 						break;
 					}
 
@@ -866,7 +876,7 @@ export class Assembler {
 					const definition = this.macroHandler.lookupMacro(token.value);
 					if (definition) {
 						this.reportReference(token, () => macroInfo(definition));
-						this.macroHandler.expandMacro(token, definition);
+						this.macroHandler.expandMacro(token, definition, this.lastGlobalLabel);
 						break;
 					}
 
@@ -1255,7 +1265,7 @@ export class Assembler {
 		for (let i = 0; i < tokens.length; i++) {
 			const token = tokens[i] as Token;
 
-			if (token.type !== "IDENTIFIER" || !macroArgs.has(token.value)) {
+			if (token.type !== "IDENTIFIER" || token.argumentScope || !macroArgs.has(token.value)) {
 				result.push(token);
 				continue;
 			}

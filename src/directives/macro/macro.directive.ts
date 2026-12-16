@@ -46,6 +46,9 @@ export class MacroDirective implements IDirective {
 		this.runtime.macroHandler.macroDefinitions.set(macroName, {
 			name: macroName,
 			namespace,
+			definitionScope: macroName.includes("::")
+				? { scopes: this.runtime.symbolTable.captureNamespaceScopes(), currentLabel: context.currentLabel }
+				: undefined,
 			parameters,
 			restParameter,
 			body: bodyTokens,

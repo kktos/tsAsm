@@ -35,11 +35,18 @@ export type TokenType =
 	| "INVALID" // a char the lexer doesn't know: an error once the parser reads it, not when it's lexed ahead
 	| "EOF";
 
+/** Where a macro body or an argument resolves names. */
+export interface NameLookupScope {
+	scopes: readonly string[];
+	currentLabel?: string | null;
+}
+
 type BaseToken = {
 	line: number | string;
 	column: number;
 	raw?: string;
 	argCount?: number;
+	argumentScope?: NameLookupScope;
 };
 
 export type StringValueToken<T extends TokenType> = BaseToken & {

@@ -7,7 +7,7 @@
 import type { PASymbolTable, SymbolValue } from "../assembler/symbol.class";
 import { FunctionDispatcher } from "../shared/functions/function.dispatcher";
 import { FunctionRef, type SymbolResolver } from "../shared/functions/types";
-import type { FunctionToken, OperatorStackToken, OperatorToken, ScalarToken, Token } from "../shared/lexer/lexer.class";
+import type { FunctionToken, NameLookupScope, OperatorStackToken, OperatorToken, ScalarToken, Token } from "../shared/lexer/lexer.class";
 import { AsmError, type AsmNote } from "../utils/error.utils";
 import { charCode } from "../utils/number.utils";
 import { fieldValue } from "../utils/symbol.utils";
@@ -472,6 +472,7 @@ export class ExpressionEvaluator {
 							value: nextToken.value,
 							line: processedToken.line,
 							column: processedToken.column,
+							argumentScope: nextToken.argumentScope,
 						};
 						outputQueue.push(sysVarToken);
 						lastToken = sysVarToken;
@@ -511,6 +512,8 @@ export class ExpressionEvaluator {
 	/** Evaluates a Reverse Polish Notation (RPN) token stream. */
 	private evaluateRPN(rpnTokens: Token[], context: EvaluationContext): SymbolValue {
 		const stack: (SymbolValue | null)[] = [];
+		// In RPN a unary name-taking function (`.def`, `.undef`, `.size`) follows its bare name.
+		let nameArgumentScope: NameLookupScope | undefined;
 
 		for (let index = 0; index < rpnTokens.length; index++) {
 			const token = rpnTokens[index] as Token;
@@ -536,9 +539,12 @@ export class ExpressionEvaluator {
 					// A lone identifier immediately before a single-argument call can name an enum.
 					const next = rpnTokens[index + 1];
 					const acceptsEnum = next?.type === "FUNCTION" && next.argCount === 1 && this.functionDispatcher.takesCollectionArgument(next.value);
-					const value = this.resolveValue(token, context, acceptsEnum);
+					const value = this.inArgumentScope(token.argumentScope, context, (scoped) => this.resolveValue(token, scoped, acceptsEnum));
 					// `player.tile`, player an instance of a struct: its address and the field's offset.
-					const struct = next?.type === "PROPERTY_ACCESS" ? this.structOf(token, context) : undefined;
+					const struct =
+						next?.type === "PROPERTY_ACCESS"
+							? this.inArgumentScope(token.argumentScope, context, (scoped) => this.structOf(token, scoped))
+							: undefined;
 					if (next && struct) {
 						stack.push(this.fieldAddress(token, value, struct, next));
 						index++;
@@ -550,7 +556,8 @@ export class ExpressionEvaluator {
 
 				case "SYMBOL_NAME": {
 					// A macro parameter stands for its argument: `.def(p)` with `m X` is `.def(X)`.
-					const argTokens = context.macroArgs?.get(token.value);
+					const argTokens = token.argumentScope ? undefined : context.macroArgs?.get(token.value);
+					nameArgumentScope = argTokens?.[0]?.argumentScope ?? token.argumentScope;
 					if (!argTokens) stack.push(token.value);
 					else if (argTokens.length === 1 && argTokens[0]?.type === "IDENTIFIER") stack.push(argTokens[0].value);
 					else stack.push(this.evaluate(argTokens, { ...context, macroArgs: undefined }));
@@ -559,57 +566,25 @@ export class ExpressionEvaluator {
 
 				case "SYSVAR": {
 					// Resolve system variables like .NAMESPACE / .NS and .PC
-					const val = this.host.resolveSysValue(token) as SymbolValue;
+					const val = this.inArgumentScope(token.argumentScope, context, () => this.host.resolveSysValue(token) as SymbolValue);
 					stack.push(val);
 					break;
 				}
 
 				case "FUNCTION_NAME":
-					stack.push(this.functionRef(token, context));
+					stack.push(this.inArgumentScope(token.argumentScope, context, (scoped) => this.functionRef(token, scoped)));
 					break;
 
 				case "FUNCTION": {
-					const resolver = (name: string) => {
-						if (name === "*") return this.addressValue(context.PC.value);
-
-						// 1. Macro Args (evaluated without the macro's own args, see resolveValue)
-						if (context.macroArgs?.has(name)) {
-							const tokens = context.macroArgs.get(name);
-							if (tokens) return this.evaluate(tokens, { ...context, macroArgs: undefined });
-						}
-
-						// 2. Symbol Table (Identifier)
-						let val = this.lookupVariable(name, token);
-						if (Array.isArray(val) && val[0]?.type) return this.evaluate(val as Token[], context);
-						if (val !== undefined) return val;
-
-						// 3. Local Label
-						if (context.currentLabel) {
-							const qualified = `${context.currentLabel}.${name}`;
-							val = this.symbolTable.lookupSymbol(qualified);
-							if (val !== undefined) return val;
-						}
-
-						return context.allowForwardRef ? null : undefined;
-					};
-					this.functionDispatcher.dispatch(
-						token.value.toUpperCase(),
-						stack,
-						token,
-						this.symbolTable,
-						token.argCount,
-						resolver,
-						context.allowForwardRef,
-						(fn, args) => this.callFunctionRef(fn, args, context, resolver),
-						(element) => this.elementValue(element, context),
-					);
+					this.inArgumentScope(nameArgumentScope ?? token.argumentScope, context, (scoped) => this.callSystemFunction(token, stack, scoped));
+					nameArgumentScope = undefined;
 					break;
 				}
 
 				case "USER_FUNCTION": {
 					const argCount = token.argCount ?? 0;
 					const args = stack.splice(stack.length - argCount, argCount);
-					stack.push(this.callFunction(token, args, context));
+					stack.push(this.inArgumentScope(token.argumentScope, context, (scoped) => this.callFunction(token, args, scoped)));
 					break;
 				}
 
@@ -659,6 +634,48 @@ export class ExpressionEvaluator {
 		}
 
 		return stack[0] as SymbolValue;
+	}
+
+	private inArgumentScope<T>(scope: NameLookupScope | undefined, context: EvaluationContext, run: (context: EvaluationContext) => T): T {
+		if (!scope) return run(context);
+		const restore = this.symbolTable.useScopes(scope.scopes);
+		try {
+			return run({ ...context, currentLabel: scope.currentLabel, macroArgs: undefined });
+		} finally {
+			restore();
+		}
+	}
+
+	private callSystemFunction(token: ScalarToken, stack: (SymbolValue | null)[], context: EvaluationContext) {
+		const resolver = (name: string) => {
+			if (name === "*") return this.addressValue(context.PC.value);
+
+			// Arguments are evaluated without the macro's own parameters.
+			const tokens = context.macroArgs?.get(name);
+			if (tokens) return this.evaluate(tokens, { ...context, macroArgs: undefined });
+
+			const val = this.lookupVariable(name, token);
+			if (Array.isArray(val) && val[0]?.type) return this.evaluate(val as Token[], context);
+			if (val !== undefined) return val;
+
+			if (context.currentLabel) {
+				const local = this.symbolTable.lookupSymbol(`${context.currentLabel}.${name}`);
+				if (local !== undefined) return local;
+			}
+
+			return context.allowForwardRef ? null : undefined;
+		};
+		this.functionDispatcher.dispatch(
+			token.value.toUpperCase(),
+			stack,
+			token,
+			this.symbolTable,
+			token.argCount,
+			resolver,
+			context.allowForwardRef,
+			(fn, args) => this.callFunctionRef(fn, args, context, resolver),
+			(element) => this.elementValue(element, context),
+		);
 	}
 
 	private handleUnaryOperator(token: OperatorToken, operand: SymbolValue | undefined | null, stack: (SymbolValue | null)[]): boolean {
@@ -908,23 +925,35 @@ export class ExpressionEvaluator {
 			return new FunctionRef(written.slice(1), true, named, arity);
 		}
 
-		const fn = this.symbolTable.isDefined(named.value) ? this.symbolTable.lookupSymbol(named.value) : undefined;
-		if (fn === undefined) throw AsmError.at(`Unknown function '${written}'.`, named);
-		if (!(fn instanceof UserFunction)) throw AsmError.at(`'${written}' isn't a function.`, named);
-		this.host.referenceSymbol?.(named, named.value);
-		return new FunctionRef(written, false, named, [fn.parameters.length, fn.parameters.length]);
+		return this.inArgumentScope(named.argumentScope, context, () => {
+			const fn = this.symbolTable.isDefined(named.value) ? this.symbolTable.lookupSymbol(named.value) : undefined;
+			if (fn === undefined) throw AsmError.at(`Unknown function '${written}'.`, named);
+			if (!(fn instanceof UserFunction)) throw AsmError.at(`'${written}' isn't a function.`, named);
+			this.host.referenceSymbol?.(named, named.value);
+			return new FunctionRef(written, false, named, [fn.parameters.length, fn.parameters.length]);
+		});
 	}
 
 	/** Calls `fn` with the values of `args`, elements of an array: see `FunctionCaller`. */
 	private callFunctionRef(fn: FunctionRef, args: SymbolValue[], context: EvaluationContext, resolver: SymbolResolver): SymbolValue | null {
 		const values = args.map((arg) => this.elementValue(arg, context));
-		if (!fn.isSystem) return this.callFunction(fn.token as ScalarToken, values, context);
+		if (!fn.isSystem) return this.inArgumentScope(fn.token.argumentScope, context, (scoped) => this.callFunction(fn.token as ScalarToken, values, scoped));
 
-		const stack: (SymbolValue | null)[] = values;
-		this.functionDispatcher.dispatch(fn.name, stack, fn.token, this.symbolTable, values.length, resolver, context.allowForwardRef, undefined, (element) =>
-			this.elementValue(element, context),
-		);
-		return stack[0] as SymbolValue | null;
+		return this.inArgumentScope(fn.token.argumentScope, context, (scoped) => {
+			const stack: (SymbolValue | null)[] = values;
+			this.functionDispatcher.dispatch(
+				fn.name,
+				stack,
+				fn.token,
+				this.symbolTable,
+				values.length,
+				resolver,
+				scoped.allowForwardRef,
+				undefined,
+				(element) => this.elementValue(element, scoped),
+			);
+			return stack[0] as SymbolValue | null;
+		});
 	}
 
 	/**
@@ -1005,7 +1034,8 @@ export class ExpressionEvaluator {
 		const argTokens = context.macroArgs?.get(token.value);
 		if (!argTokens) return this.symbolTable.structOf(token.value);
 		const [arg] = argTokens;
-		return argTokens.length === 1 && arg?.type === "IDENTIFIER" ? this.symbolTable.structOf(arg.value) : undefined;
+		if (argTokens.length !== 1 || arg?.type !== "IDENTIFIER") return undefined;
+		return this.inArgumentScope(arg.argumentScope, context, () => this.symbolTable.structOf(arg.value));
 	}
 
 	/** The offset of the field `access` reads in `struct`, located at the field. */
@@ -1050,7 +1080,8 @@ export class ExpressionEvaluator {
 					// must not see the macro's own parameters: `m b, 2` with parameters `a, b` gives a = global b.
 					const callerContext = { ...context, macroArgs: undefined };
 					const [arg] = macroArgTokens;
-					if (acceptsEnum && macroArgTokens.length === 1 && arg?.type === "IDENTIFIER") return this.resolveValue(arg, callerContext, true);
+					if (acceptsEnum && macroArgTokens.length === 1 && arg?.type === "IDENTIFIER")
+						return this.inArgumentScope(arg.argumentScope, callerContext, (scoped) => this.resolveValue(arg, scoped, true));
 					return this.evaluate(macroArgTokens, callerContext);
 				}
 
