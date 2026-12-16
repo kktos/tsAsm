@@ -7,7 +7,15 @@
 import type { PASymbolTable, SymbolValue } from "../assembler/symbol.class";
 import { FunctionDispatcher } from "../shared/functions/function.dispatcher";
 import { FunctionRef, type SymbolResolver } from "../shared/functions/types";
-import type { FunctionToken, NameLookupScope, OperatorStackToken, OperatorToken, ScalarToken, Token } from "../shared/lexer/lexer.class";
+import type {
+	FunctionToken,
+	InterpolatedStringToken,
+	NameLookupScope,
+	OperatorStackToken,
+	OperatorToken,
+	ScalarToken,
+	Token,
+} from "../shared/lexer/lexer.class";
 import { AsmError, type AsmNote } from "../utils/error.utils";
 import { charCode } from "../utils/number.utils";
 import { fieldValue } from "../utils/symbol.utils";
@@ -343,6 +351,7 @@ export class ExpressionEvaluator {
 				lastToken &&
 				(lastToken.type === "NUMBER" ||
 					lastToken.type === "STRING" ||
+					lastToken.type === "INTERPOLATED_STRING" ||
 					lastToken.type === "IDENTIFIER" ||
 					lastToken.type === "PROPERTY_ACCESS" ||
 					lastToken.type === "SYSVAR" || // `.SEGMENTS_LIST[0]`
@@ -408,6 +417,7 @@ export class ExpressionEvaluator {
 				}
 				case "NUMBER":
 				case "STRING":
+				case "INTERPOLATED_STRING":
 				case "LABEL":
 				case "LOCAL_LABEL":
 				case "ANONYMOUS_LABEL_REF":
@@ -528,6 +538,10 @@ export class ExpressionEvaluator {
 					stack.push(token.value);
 					break;
 
+				case "INTERPOLATED_STRING":
+					stack.push(this.inArgumentScope(token.argumentScope, context, (scoped) => this.interpolateString(token, scoped)));
+					break;
+
 				case "ARRAY":
 					stack.push(token.value);
 					break;
@@ -644,6 +658,22 @@ export class ExpressionEvaluator {
 		} finally {
 			restore();
 		}
+	}
+
+	private interpolateString(token: InterpolatedStringToken, context: EvaluationContext): string | null {
+		let result = "";
+		for (const part of token.parts) {
+			if (typeof part === "string") {
+				result += part;
+				continue;
+			}
+			const value = this.evaluate(part, context);
+			if (value === null) return null;
+			if (typeof value !== "string" && typeof value !== "number")
+				throw AsmError.at("String interpolation requires a string or a number.", part[0] ?? token);
+			result += value;
+		}
+		return result;
 	}
 
 	private callSystemFunction(token: ScalarToken, stack: (SymbolValue | null)[], context: EvaluationContext) {

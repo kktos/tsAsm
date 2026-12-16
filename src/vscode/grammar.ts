@@ -105,7 +105,11 @@ const EXPRESSION: Record<string, Rule> = {
 				name: "string.quoted.double.tsasm",
 				begin: '"',
 				end: '"|$',
-				patterns: [{ include: "#escapes" }],
+				patterns: [
+					{ name: "constant.character.escape.tsasm", match: String.raw`\\\$\{` },
+					{ include: "#escapes" },
+					{ include: "#string-interpolation" },
+				],
 			},
 			{
 				name: "string.quoted.single.tsasm",
@@ -114,6 +118,15 @@ const EXPRESSION: Record<string, Rule> = {
 				patterns: [{ include: "#escapes" }],
 			},
 		],
+	},
+	"string-interpolation": {
+		name: "meta.interpolation.tsasm",
+		contentName: "meta.embedded.expression.tsasm",
+		begin: String.raw`\$\{`,
+		end: String.raw`\}|$`,
+		beginCaptures: { "0": { name: "punctuation.section.interpolation.begin.tsasm" } },
+		endCaptures: { "0": { name: "punctuation.section.interpolation.end.tsasm" } },
+		patterns: [{ include: "#expression" }, { name: "variable.other.tsasm", match: ID }],
 	},
 	escapes: {
 		patterns: [

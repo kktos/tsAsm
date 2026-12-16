@@ -139,10 +139,13 @@ export class MacroHandler {
 		passedArgsArray.forEach((argTokens) => this.checkValueArgument(macroName, argTokens));
 
 		// Create a clean copy of the body tokens with updated line numbers.
-		const newTokens = definition.body.map((bodyToken) => ({
-			...bodyToken,
-			line: `${macroToken.line}.${bodyToken.line}`,
-		}));
+		const copyBodyToken = (token: Token): Token => {
+			const line = `${macroToken.line}.${token.line}`;
+			if (token.type !== "INTERPOLATED_STRING") return { ...token, line };
+			const parts = token.parts.map((part) => (typeof part === "string" ? part : part.map(copyBodyToken)));
+			return { ...token, line, parts };
+		};
+		const newTokens = definition.body.map(copyBodyToken);
 
 		this.lister.macro(macroToken.raw as string, passedArgsArray);
 

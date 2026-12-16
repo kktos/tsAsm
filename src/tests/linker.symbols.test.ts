@@ -54,6 +54,12 @@ describe("The source's symbols in the linker script", () => {
 		expect(link(`ns = "gfx"\n.WRITE BYTE .symbol(ns + "::tiles")`)).toEqual([0x40]);
 	});
 
+	it("interpolates an output filename in the linker script", () => {
+		const result = new Linker(0).link('version = 2\n.OUTPUT "game-${version}.bin" FIXED 2\n.WRITE BYTE 1', undefined, logger());
+		expect(result.name).toBe("game-2.bin");
+		expect(result.data).toEqual([1, 0]);
+	});
+
 	it("should give a relocatable label as it is: its segment and offset readable, not a number", () => {
 		expect(link(`m = .symbol("main")\nnext = m + 2\n.WRITE BYTE m.offset\n.WRITE STRING m.segment\n.WRITE BYTE next.offset`)).toEqual([
 			0x01, 0x43, 0x4f, 0x44, 0x45, 0x03,

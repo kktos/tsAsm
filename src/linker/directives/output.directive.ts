@@ -1,5 +1,6 @@
 import type { DirectiveContext, DirectiveRuntime, IDirective } from "../../directives/directive.interface";
 import type { ScalarToken } from "../../shared/lexer/lexer.class";
+import { AsmError } from "../../utils/error.utils";
 
 export class OutputDirective implements IDirective {
 	public isBlockDirective = false;
@@ -15,7 +16,9 @@ export class OutputDirective implements IDirective {
 		let fixedSize: number | undefined;
 		let maxSize: number | undefined;
 		let pad = 0;
-		const filename = parser.string().value;
+		const token = parser.is("INTERPOLATED_STRING") ? parser.next()! : parser.string();
+		const filename = this.runtime.evaluator.evaluate([token], context);
+		if (typeof filename !== "string") throw AsmError.at("Output filename must evaluate to a string.", token);
 
 		if (parser.isIdentifier("FIXED")) {
 			parser.advance();
