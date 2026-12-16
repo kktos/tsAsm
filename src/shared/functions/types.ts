@@ -59,6 +59,8 @@ export interface IFunctionDef {
 	 * there. The handler gets it as a `FunctionRef`, and calls it with its `call`. None by default.
 	 */
 	functionArg?: number;
+	/** A sole array argument expands to its elements. A bare enum name supplies its member values as that array. */
+	collectionArgument?: boolean;
 	/**
 	 * Whether it takes relocatable values (`CODE+$0012`): a function that computes on its arguments can't, as their
 	 * address is only known when the segment is loaded. Not by default.

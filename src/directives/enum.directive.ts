@@ -35,6 +35,7 @@ export class EnumDirective implements IDirective {
 		const body = parser.getDirectiveBlockTokens(directive.value);
 		lister.directive(directive, name.raw ?? name.value);
 		symbolTable.pushNamespace(name.value);
+		const members: string[] = [];
 		let next = 0;
 		try {
 			for (const [member, equals, ...expression] of enumMembers(body)) {
@@ -45,9 +46,11 @@ export class EnumDirective implements IDirective {
 				if (typeof value !== "number" || !Number.isSafeInteger(value))
 					throw AsmError.at("An enum value must be a safe integer.", expression[0] ?? member);
 				symbolTable.defineConstant(member.value, value, { filename: context.filename, line: member.line, column: member.column }, { computed: true });
+				members.push(member.value);
 				lister.symbol(member.raw ?? member.value, value);
 				next = value + 1;
 			}
+			symbolTable.registerEnum(name.value, members);
 		} finally {
 			symbolTable.popNamespace();
 		}

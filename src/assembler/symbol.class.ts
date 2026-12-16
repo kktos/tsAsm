@@ -62,6 +62,7 @@ export class PASymbolTable {
 	private scopeStack: string[] = [];
 	private savedSymbols: Map<string, Map<string, PASymbol>> = new Map();
 	private namespaceMetadata: Map<string, Record<string, SymbolValue>> = new Map();
+	private enumMembers = new Map<string, Set<string>>();
 	/** What messages call the scopes the user can't name (a macro call's, a function's): `macro m`, `function f`. */
 	private scopeLabels: Map<string, string> = new Map();
 	/** The function calls so far, naming each call's scope. */
@@ -86,6 +87,7 @@ export class PASymbolTable {
 		this.scopeStack = [INTERNAL_GLOBAL];
 		this.savedSymbols = new Map();
 		this.namespaceMetadata = new Map();
+		this.enumMembers.clear();
 		this.scopeLabels = new Map();
 	}
 
@@ -555,6 +557,22 @@ export class PASymbolTable {
 
 	lookupSymbol(symbolName: string) {
 		return this.lookup(symbolName)?.value;
+	}
+
+	/** Records the members of an enum separately from other symbols in its namespace. */
+	registerEnum(name: string, members: readonly string[]): void {
+		const key = name.toUpperCase();
+		const registered = this.enumMembers.get(key) ?? new Set<string>();
+		for (const member of members) registered.add(member);
+		this.enumMembers.set(key, registered);
+	}
+
+	enumValues(name: string): SymbolValue[] | undefined {
+		const key = name.toUpperCase();
+		const members = this.enumMembers.get(key);
+		const scope = this.symbols.get(key);
+		if (!members || !scope) return undefined;
+		return Array.from(members, (member) => (scope.get(member) as PASymbol).value);
 	}
 
 	/**

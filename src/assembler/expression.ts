@@ -452,7 +452,7 @@ export class ExpressionEvaluator {
 
 						// Check for function call, e.g., IDENTIFIER followed by '('.
 						if (paren?.value === "(" && isGlued(nextToken, paren)) {
-							// Known before its arguments are read: `.min(1,,2)` is an unknown function, not an empty argument.
+							// Check the function name before reading its arguments.
 							if (!this.functionDispatcher.has(nextToken.value as string))
 								throw AsmError.at(`Unknown function '${(nextToken.value as string).toUpperCase()}'.`, nextToken);
 							const funcToken: FunctionToken = {
@@ -533,10 +533,11 @@ export class ExpressionEvaluator {
 				case "LABEL":
 				case "LOCAL_LABEL":
 				case "ANONYMOUS_LABEL_REF": {
-					// resolveValue handles all symbol, macro arg, and special value lookups.
-					const value = this.resolveValue(token, context);
-					// `player.tile`, player an instance of a struct: its address and the field's offset.
+					// A lone identifier immediately before a single-argument call can name an enum.
 					const next = rpnTokens[index + 1];
+					const acceptsEnum = next?.type === "FUNCTION" && next.argCount === 1 && this.functionDispatcher.takesCollectionArgument(next.value);
+					const value = this.resolveValue(token, context, acceptsEnum);
+					// `player.tile`, player an instance of a struct: its address and the field's offset.
 					const struct = next?.type === "PROPERTY_ACCESS" ? this.structOf(token, context) : undefined;
 					if (next && struct) {
 						stack.push(this.fieldAddress(token, value, struct, next));
@@ -600,6 +601,7 @@ export class ExpressionEvaluator {
 						resolver,
 						context.allowForwardRef,
 						(fn, args) => this.callFunctionRef(fn, args, context, resolver),
+						(element) => this.elementValue(element, context),
 					);
 					break;
 				}
@@ -919,7 +921,9 @@ export class ExpressionEvaluator {
 		if (!fn.isSystem) return this.callFunction(fn.token as ScalarToken, values, context);
 
 		const stack: (SymbolValue | null)[] = values;
-		this.functionDispatcher.dispatch(fn.name.toUpperCase(), stack, fn.token, this.symbolTable, values.length, resolver, context.allowForwardRef);
+		this.functionDispatcher.dispatch(fn.name, stack, fn.token, this.symbolTable, values.length, resolver, context.allowForwardRef, undefined, (element) =>
+			this.elementValue(element, context),
+		);
 		return stack[0] as SymbolValue | null;
 	}
 
@@ -1027,7 +1031,7 @@ export class ExpressionEvaluator {
 		return this.host.addressValue?.(address) ?? address;
 	}
 
-	private resolveValue(token: Token, context: EvaluationContext): SymbolValue | null {
+	private resolveValue(token: Token, context: EvaluationContext, acceptsEnum = false): SymbolValue | null {
 		switch (token.type) {
 			case "NUMBER":
 				return Number.parseInt(token.value, 10);
@@ -1041,10 +1045,14 @@ export class ExpressionEvaluator {
 
 				// PRIORITY 1: Check if it's a macro argument from the current stream context.
 				const macroArgTokens = context.macroArgs?.get(token.value);
-				if (macroArgTokens)
+				if (macroArgTokens) {
 					// Evaluate the tokens passed as the argument. They come from the call site, so they
 					// must not see the macro's own parameters: `m b, 2` with parameters `a, b` gives a = global b.
-					return this.evaluate(macroArgTokens, { ...context, macroArgs: undefined });
+					const callerContext = { ...context, macroArgs: undefined };
+					const [arg] = macroArgTokens;
+					if (acceptsEnum && macroArgTokens.length === 1 && arg?.type === "IDENTIFIER") return this.resolveValue(arg, callerContext, true);
+					return this.evaluate(macroArgTokens, callerContext);
+				}
 
 				const value = this.lookupVariable(token.value, token);
 				if (value instanceof UserFunction)
@@ -1057,6 +1065,11 @@ export class ExpressionEvaluator {
 				if (Array.isArray(value) && value[0]?.type) return this.evaluate(value as Token[], context);
 
 				if (value !== undefined) return value;
+
+				if (acceptsEnum && token.type === "IDENTIFIER") {
+					const values = this.symbolTable.enumValues(token.value);
+					if (values !== undefined) return values;
+				}
 
 				if (context.allowForwardRef) return null; // Pass 1: Assume 0 for forward references.
 

@@ -76,9 +76,9 @@ describe("An empty expression", () => {
 	});
 
 	// The function is checked first: an unknown one says so, whatever its arguments.
-	it.each([".db .min(1,,2)", ".db .min(1,2,)"])("should not hide an unknown function in %j", (source) => {
+	it.each([".db .unknown(1,,2)", ".db .unknown(1,2,)"])("should not hide an unknown function in %j", (source) => {
 		const error = assemble(new Cpu6502Handler(), source);
-		expect(error.message).toBe("Unknown function 'MIN'.");
+		expect(error.message).toBe("Unknown function 'UNKNOWN'.");
 		expect(error.location).toMatchObject({ line: 1, column: 6 });
 	});
 
