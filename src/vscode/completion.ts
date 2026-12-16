@@ -120,7 +120,7 @@ function heads(text: string, keep: (word: string) => boolean): string[] {
 
 /** The completions at the cursor. */
 export function complete(context: SourceContext): Completion[] {
-	const { before, inComment, inString, statement } = lineBefore(context);
+	const { before, code, inComment, inString, statement } = lineBefore(context);
 	if (inComment || inString) return [];
 	const { language } = context;
 	const blocks = scanBlocks(context.text);
@@ -137,7 +137,8 @@ export function complete(context: SourceContext): Completion[] {
 	const end = context.column;
 	const at = (text: string) => ({ start: end - text.length, end });
 
-	if (enumeration && !/^\s*[A-Za-z_]\w*\s*=(?!=)/.test(statement)) {
+	const memberStart = enumeration ? enumMemberStart(code, context.line, enumeration) : 0;
+	if (enumeration && !/^\s*[A-Za-z_]\w*\s*=(?!=)/.test(code.slice(memberStart))) {
 		if (enumeration.openingBrace || !typed.startsWith(".")) return [];
 		const label = `.${caseOf(typed.slice(1), [])("END")}`;
 		return [{ label, kind: "directive", insert: label, ...at(typed) }];
@@ -179,6 +180,7 @@ export function complete(context: SourceContext): Completion[] {
 					symbol.namespace?.toUpperCase() !== enumeration.name?.toUpperCase() ||
 					target.file !== context.file ||
 					target.line < context.line ||
+					(target.line === context.line && target.column <= memberStart) ||
 					!insideBlock(enumeration, target.line, target.column),
 			)
 		: context.definitions;
@@ -248,6 +250,19 @@ function inEnumBody(block: Block, { line, column }: SourceContext): boolean {
 	if (block.kind !== "enum" || !block.nameEnd || !insideBlock(block, line, column)) return false;
 	const brace = block.openingBrace;
 	return brace ? line > brace.line || (line === brace.line && column > brace.column) : line > block.nameEnd.line;
+}
+
+/** The offset after the opening brace or the last member separator before the cursor. */
+function enumMemberStart(code: string, line: number, block: Block): number {
+	let start = block.openingBrace?.line === line ? block.openingBrace.column : 0;
+	let depth = 0;
+	for (let index = start; index < code.length; index++) {
+		const char = code[index];
+		if (char === "(" || char === "[") depth++;
+		else if (char === ")" || char === "]") depth--;
+		else if (char === "," && depth <= 0) start = index + 1;
+	}
+	return start;
 }
 
 /** The symbols reachable by their bare name at the cursor, the other namespaces' qualified, and the namespaces. */

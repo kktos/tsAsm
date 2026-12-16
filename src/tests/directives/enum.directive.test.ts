@@ -25,6 +25,20 @@ base .equ 2
 		expect(asm.symbolTable.lookupSymbol("white")).toBeUndefined();
 	});
 
+	it("accepts comma-separated members in either block form, including trailing commas", () => {
+		const asm = makeAssembler();
+		asm.assemble(`
+.enum Color { black, red = .iif(1, [4, 5][1], 0), white, }
+.enum Mode
+    ready = -1, running, ; optional comma before a line break
+    waiting
+    stopped = waiting + 2, paused
+.end
+.db Color::black, Color::red, Color::white, Mode::ready, Mode::running, Mode::waiting, Mode::stopped, Mode::paused
+`);
+		expect(asm.link()).toEqual([0, 5, 6, 255, 0, 1, 3, 4]);
+	});
+
 	it("reads either block form inside another block and restores the enclosing namespace", () => {
 		const asm = makeAssembler();
 		asm.assemble(`
@@ -67,10 +81,14 @@ palette 10
 
 	it.each([
 		[".enum\n.end", ".ENUM needs a name."],
+		[".enum { red, white }", ".ENUM needs a name."],
 		[".enum Color\nred\n", "Missing .END for the .ENUM block."],
 		[".enum Color\n.byte 5\n.end", "Expected an enum member name."],
+		[".enum Color { , red }", "Expected an enum member name."],
+		[".enum Color { red,, white }", "Expected an enum member name."],
 		[".enum Color { red 5 }", "Expected '=' after the enum member name."],
 		[".enum Color { red = }", "Missing expression."],
+		[".enum Color { red =, white }", "Missing expression."],
 		[".enum Color { red = 3 / 2 }", "An enum value must be a safe integer."],
 		[".enum Color { red = later }\nlater .equ 9", "Undefined symbol 'LATER'."],
 		[".enum Color\nred\nRED = 2\n.end", "Symbol 'COLOR::RED' redefined."],

@@ -201,6 +201,16 @@ describe("VS Code grammar", () => {
 		expect(scopeOf(source, "nop")).toBe("keyword.other.mnemonic.tsasm");
 	});
 
+	it("colours comma-separated enum members while skipping commas inside expressions", () => {
+		const source = ".enum Color { red, white = .iif(1, [red, blue][0], 0), green, }";
+		for (const name of ["red", "white", "green"]) expect(scopeOf(source, name)).toBe("variable.other.constant.tsasm");
+		expect(
+			tokenize(source)
+				.filter(({ scope }) => scope === "variable.other.constant.tsasm")
+				.map(({ text }) => text),
+		).toEqual(["red", "white", "green"]);
+	});
+
 	it("reads a .hex block's digits up to its .end", () => {
 		const source = ".hex\n    0E 60 0B 00 ; two\n.end\n    nop";
 		expect(scopeOf(source, "0E")).toBe("constant.numeric.hex.tsasm");

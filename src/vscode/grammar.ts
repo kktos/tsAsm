@@ -301,7 +301,7 @@ export function buildGrammar(cpus: readonly CPUHandler[] = Object.values(handler
 					// The opening brace can also start the next line.
 					{ name: "punctuation.section.block.tsasm", match: String.raw`^[ \t]*\{` },
 					{
-						match: String.raw`(?:^|\G|(?<=\{))[ \t]*(${ID})(?=[ \t]*(?:=(?!=)|$|;|//|/\*|\}))`,
+						match: String.raw`(?:^|\G|(?<=[{,]))[ \t]*(${ID})(?=[ \t]*(?:=(?!=)|$|;|//|/\*|[},]))`,
 						captures: { "1": { name: "variable.other.constant.tsasm" } },
 					},
 					{ include: "#enum-expression" },
@@ -309,6 +309,16 @@ export function buildGrammar(cpus: readonly CPUHandler[] = Object.values(handler
 			},
 			"enum-expression": {
 				patterns: [
+					...[
+						[String.raw`\(`, String.raw`\)`],
+						[String.raw`\[`, String.raw`\]`],
+					].map(([begin, end]) => ({
+						begin,
+						end: `${end}|$`,
+						beginCaptures: { "0": { name: "punctuation.section.parens.tsasm" } },
+						endCaptures: { "0": { name: "punctuation.section.parens.tsasm" } },
+						patterns: [{ include: "#enum-expression" }],
+					})),
 					{
 						begin: String.raw`\{`,
 						end: String.raw`\}`,
