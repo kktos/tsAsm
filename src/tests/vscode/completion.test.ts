@@ -107,6 +107,13 @@ describe("VS Code completion", () => {
 		expect(labels(complete(context(".db color::|", source)), "constant")).toEqual(["red", "white", "blue"]);
 	});
 
+	it("completes enum values after a member separator and inside a function call", () => {
+		const source = ".enum Color { red, white = .iif(1, red, 0), blue }\n";
+		const value = complete(context(source.replace("1, red", "1, r|"), source));
+		expect(labels(value, "constant")).toEqual(["red"]);
+		expect(complete(context(source.replace("blue", "bl|"), source))).toEqual([]);
+	});
+
 	it("gives the symbols in scope in an operand, another namespace's qualified, and the namespaces", () => {
 		const items = complete(context("\tlda |"));
 		expect(labels(items).filter((label) => !label.startsWith("."))).toEqual(

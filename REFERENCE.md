@@ -205,7 +205,7 @@ A constant, or a variable assigned once, can be used before it's defined. A vari
 
 ## Enums
 
-`.enum <name>` defines constants in a namespace of that name. Write one member per line as `name` or `name = expression`. Close the block with `.end` or enclose it in braces.
+`.enum <name>` defines constants in a namespace of that name. Write each member as `name` or `name = expression`. Separate members with a comma or a line break. A comma at the end of a line is optional. Close the block with `.end` or enclose it in braces.
 
 ```as
 .enum Color
@@ -219,6 +219,8 @@ A constant, or a variable assigned once, can be used before it's defined. A vari
     .db Color::black, Color::red, Color::white, Color::blue, Color::green
     ; 00 05 06 0A 0B
 ```
+
+The same enum can be written on one line as `.enum Color { black, red = 5, white, blue = white + 4, green }`.
 
 Numbering starts at 0 and continues at the previous member's value plus 1. Explicit values must be safe integers, including negative values. Their expressions can use symbols already defined, including earlier members by their unqualified names. Member names are case-insensitive and must be unique in the namespace. Different members may share a value. The declaration emits no bytes.
 

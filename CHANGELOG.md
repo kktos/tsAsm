@@ -1,5 +1,10 @@
 # tsAsm — changelog
 
+## 2.2.0
+
+- Named enums accept commas or line breaks between members, including an optional trailing comma. For example, `.enum Mode { idle, running = 4, paused }` defines `Mode::idle`, `Mode::running`, and `Mode::paused`.
+- VS Code supports enum syntax highlighting, completion, navigation, rename, folding, and outline entries, including for comma-separated declarations.
+
 ## 2.1.0
 
 - Added `.const name = value` for immutable constants with literal or computed names. In a macro, it uses the caller's scope, like `.let`.

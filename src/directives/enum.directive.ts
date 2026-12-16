@@ -1,7 +1,7 @@
 import type { Parser } from "../assembler/parser.class";
 import type { ScalarToken, Token } from "../shared/lexer/lexer.class";
 import { AsmError } from "../utils/error.utils";
-import { tokensByLine } from "../utils/token.utils";
+import { nestingDelta, tokensByLine } from "../utils/token.utils";
 import type { DirectiveContext, DirectiveRuntime, IDirective } from "./directive.interface";
 
 export class EnumDirective implements IDirective {
@@ -37,7 +37,7 @@ export class EnumDirective implements IDirective {
 		symbolTable.pushNamespace(name.value);
 		let next = 0;
 		try {
-			for (const [member, equals, ...expression] of tokensByLine(body)) {
+			for (const [member, equals, ...expression] of enumMembers(body)) {
 				if (member?.type !== "IDENTIFIER") throw AsmError.at("Expected an enum member name.", member ?? directive);
 				if (equals && (equals.type !== "OPERATOR" || equals.value !== "=")) throw AsmError.at("Expected '=' after the enum member name.", equals);
 				if (equals && !expression.length) throw AsmError.at("Missing expression.", equals);
@@ -51,5 +51,22 @@ export class EnumDirective implements IDirective {
 		} finally {
 			symbolTable.popNamespace();
 		}
+	}
+}
+
+/** A member ends at a line break or a comma outside parentheses and brackets. */
+function* enumMembers(body: Token[]): Generator<Token[]> {
+	for (const line of tokensByLine(body)) {
+		let start = 0;
+		let depth = 0;
+		for (const [index, token] of line.entries()) {
+			if (token.type === "COMMA" && depth <= 0) {
+				if (index === start) throw AsmError.at("Expected an enum member name.", token);
+				yield line.slice(start, index);
+				start = index + 1;
+			}
+			depth += nestingDelta(token);
+		}
+		if (start < line.length) yield line.slice(start);
 	}
 }
