@@ -72,7 +72,7 @@ const configs = {
 			// The assembler is bundled with it, js-yaml too: VS Code gives node's modules.
 			output: { file: "editors/vscode/dist/extension.js", format: "cjs", sourcemap: false },
 			external: ["vscode", /^node:/],
-			plugins: [nodeResolve({ preferBuiltins: true }), vscodeTypescript(), json()],
+			plugins: [nodeResolve({ preferBuiltins: true }), vscodeTypescript(), json(), terser({ compress: true, mangle: true })],
 		},
 		{
 			input: "src/vscode/grammar.ts",
