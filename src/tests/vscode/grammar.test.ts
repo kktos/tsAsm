@@ -128,6 +128,15 @@ describe("VS Code grammar", () => {
 		['.text "\\x41"', "\\x41", "constant.character.escape.tsasm"],
 		[".text 'AB'", "AB", "string.quoted.single.tsasm"],
 		['.text "a ; b"', "a ; b", "string.quoted.double.tsasm"],
+		['.text "result ${.hex(value + $10)}!"', "${", "punctuation.section.interpolation.begin.tsasm"],
+		['.text "result ${.hex(value + $10)}!"', "hex", "support.function.builtin.tsasm"],
+		['.text "result ${.hex(value + $10)}!"', "value", "variable.other.tsasm"],
+		['.text "result ${.hex(value + $10)}!"', "$10", "constant.numeric.hex.tsasm"],
+		['.text "result ${.hex(value + $10)}!"', "}", "punctuation.section.interpolation.end.tsasm"],
+		['.text "result ${.hex(value + $10)}!"', "!", "string.quoted.double.tsasm"],
+		['.text "${.len("}")}!"', "}", "string.quoted.double.tsasm"],
+		['.text "\\${value}"', "\\${", "constant.character.escape.tsasm"],
+		[".text '${value}'", "${value}", "string.quoted.single.tsasm"],
 		// constants and variables
 		["HEIGHT .equ 25", "HEIGHT", "variable.other.constant.tsasm"],
 		["HEIGHT .equ 25", "equ", "keyword.control.directive.tsasm"],
@@ -257,6 +266,7 @@ describe("VS Code grammar of the linker scripts", () => {
 		// .OUTPUT
 		['.OUTPUT "game.rom" FIXED 64 PAD $FF', "OUTPUT", "keyword.control.directive.tsasm"],
 		['.OUTPUT "game.rom" FIXED 64 PAD $FF', "game.rom", "string.quoted.double.tsasm"],
+		['.OUTPUT "game-${.hex(version)}.rom"', "hex", "support.function.builtin.tsasm"],
 		['.OUTPUT "game.rom" FIXED 64 PAD $FF', "FIXED", "keyword.other.tsasm"],
 		['.OUTPUT "game.rom" FIXED 64 PAD $FF', "PAD", "keyword.other.tsasm"],
 		['.OUTPUT "game.rom" FIXED 64 PAD $FF', "$FF", "constant.numeric.hex.tsasm"],

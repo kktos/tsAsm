@@ -17,6 +17,7 @@ export type TokenType =
 	// Literals
 	| "NUMBER" // $1234, %1010, 42, -50
 	| "STRING"
+	| "INTERPOLATED_STRING"
 	| "RAW_TEXT"
 	| "ARRAY"
 	| "OPERATOR"
@@ -58,11 +59,14 @@ export type OperatorToken = StringValueToken<"OPERATOR">;
 export type FunctionToken = StringValueToken<"FUNCTION" | "USER_FUNCTION">;
 export type NumberToken = StringValueToken<"NUMBER">;
 export type StringToken = StringValueToken<"STRING">;
+export type InterpolatedStringToken = StringValueToken<"INTERPOLATED_STRING"> & {
+	parts: (string | Token[])[];
+};
 export type OperatorStackToken = OperatorToken | FunctionToken | NumberToken | IdentifierToken;
 export type IdentifierToken = StringValueToken<"IDENTIFIER">;
 export type PropAccessToken = StringValueToken<"PROPERTY_ACCESS">;
 
-export type ScalarToken = StringValueToken<Exclude<TokenType, "ARRAY">>;
+export type ScalarToken = StringValueToken<Exclude<TokenType, "ARRAY" | "INTERPOLATED_STRING">> | InterpolatedStringToken;
 
 export type ArrayValueToken = BaseToken & {
 	type: "ARRAY";
@@ -589,11 +593,20 @@ export class AssemblyLexer {
 	}
 
 	private scanString(line: number, column: number, delimiter: string): Token {
+		const start = this.currentStream.pos;
+		const parts: InterpolatedStringToken["parts"] = [];
 		let value = "";
 		this.advance(); // skip opening "
 
 		while (this.peek() !== delimiter && this.peek() !== "\n" && this.currentStream.pos < this.currentStream.length) {
-			if (this.peek() === "\\") value += this.scanEscapeChar();
+			if (delimiter === '"' && this.peek() === "$" && this.peek(1) === "{") {
+				parts.push(value, this.scanInterpolation());
+				value = "";
+			} else if (delimiter === '"' && this.peek() === "\\" && this.peek(1) === "$" && this.peek(2) === "{") {
+				this.advance();
+				this.advance();
+				value += "$";
+			} else if (this.peek() === "\\") value += this.scanEscapeChar();
 			else {
 				value += this.peek();
 				this.advance();
@@ -604,7 +617,33 @@ export class AssemblyLexer {
 		if (this.peek() !== delimiter) throw new AsmError(`Unterminated string: missing closing ${delimiter}.`, { line, column });
 		this.advance(); // skip closing "
 
+		if (parts.length > 0) {
+			parts.push(value);
+			return { type: "INTERPOLATED_STRING", value: this.currentStream.source.slice(start, this.currentStream.pos), line, column, parts };
+		}
 		return this.makeToken("STRING", value, line, column, delimiter);
+	}
+
+	private scanInterpolation(): Token[] {
+		const { line, column } = this.currentStream;
+		const tokens: Token[] = [];
+		this.advance(); // $
+		this.advance(); // {
+
+		while (this.currentStream.line === line) {
+			this.skipWhitespace();
+			if (!this.peek() || this.peek() === "\n") break;
+			const token = this.nextToken();
+			if (!token) continue;
+			if (token.type === "RBRACE") {
+				if (tokens.length === 0) throw new AsmError("Missing expression in string interpolation.", { line, column });
+				return tokens;
+			}
+			if (token.type === "INVALID") throw AsmError.at(token.value, token);
+			if (token.type === "LBRACE") throw AsmError.at("Unexpected '{' in string interpolation.", token);
+			tokens.push(token);
+		}
+		throw new AsmError("Unterminated string interpolation: missing closing '}'.", { line, column });
 	}
 
 	private scanNumber(line: number, column: number): Token {
@@ -894,7 +933,7 @@ export class AssemblyLexer {
 	}
 
 	private makeToken(
-		type: Exclude<TokenType, "ARRAY">,
+		type: Exclude<TokenType, "ARRAY" | "INTERPOLATED_STRING">,
 		value: string,
 		line = this.currentStream.line,
 		column = this.currentStream.column,

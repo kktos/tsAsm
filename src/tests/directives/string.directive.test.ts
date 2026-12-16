@@ -267,6 +267,45 @@ describe("String Directives", () => {
 		expect(() => createAssembler().assemble(".text 65")).toThrow(".TEXT expression must evaluate to a string.");
 	});
 
+	it("interpolates assembly expressions and nested strings", () => {
+		const assembler = createAssembler();
+		assembler.assemble(
+			['name = "Ada"', "score = 41", 'msg = "Hello, ${name}! Score: ${score + 1} (${.hex(score + 1)})"', '.cstr msg, "${"brace } ${1}"}!"'].join("\n"),
+		);
+		expect(assembler.link()).toEqual([...Buffer.from("Hello, Ada! Score: 42 ($2A)\0brace } 1!\0")]);
+	});
+
+	it("preserves literal placeholders and existing escapes", () => {
+		const assembler = createAssembler();
+		assembler.assemble('.text "\\${literal}\\n", \'${literal}\', "\\\\${1}"');
+		expect(assembler.link()).toEqual([...Buffer.from("${literal}\n${literal}\\1")]);
+	});
+
+	it("evaluates interpolated macro parameters forwarded to another macro", () => {
+		const assembler = createAssembler();
+		assembler.assemble(
+			[
+				".macro writeText value",
+				'  .text "[${value}]"',
+				".end",
+				".macro printScore score",
+				'  writeText "score: ${score * 2}"',
+				".end",
+				"printScore 20 + 1",
+			].join("\n"),
+		);
+		expect(assembler.link()).toEqual([...Buffer.from("[score: 42]")]);
+	});
+
+	it.each([
+		['.text "${}"', "Missing expression in string interpolation."],
+		['.text "${1', "Unterminated string interpolation"],
+		['.text "${[1, 2]}"', "String interpolation requires a string or a number."],
+		['.text "${later}"\nlater = 1', "'LATER' must be defined before it is used here"],
+	])("reports interpolation errors in %s", (source, message) => {
+		expect(() => createAssembler().assemble(source)).toThrow(message);
+	});
+
 	it.each([
 		['.text "€"', ".TEXT: '€' (U+20AC)"],
 		['.cstr "é€"', ".CSTR: '€' (U+20AC)"],

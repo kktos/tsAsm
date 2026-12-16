@@ -85,6 +85,15 @@ Each character becomes one byte, its code: a character above 255 (like `€`) do
 .text "\x41"    ; "A"
 ```
 
+In double quotes, `${expression}` inserts the value of an assembly expression. String values are inserted directly and numbers are converted to decimal. Use `.hex(value)` for hexadecimal with the `$` prefix, or `.str(value, 16)` for hexadecimal digits alone. In double quotes, `\${` emits a literal `${`. Single-quoted strings treat `${` literally. When emitting a string, define the values it uses before the directive so the assembler can calculate its length in pass one.
+
+```as
+name = "Ada"
+score = 41
+.text "Hello, ${name}! Score: ${score + 1}"  ; Hello, Ada! Score: 42
+.text "Address: ${.hex($C000)}"              ; Address: $C000
+```
+
 ### Arrays and objects
 
 ```as

@@ -1247,12 +1247,12 @@ export class Assembler {
 	private substituteArgument(tokens: Token[], macroArgs: Map<string, Token[]>): Token[] {
 		const intoText = isTextArg(tokens);
 		let forwardsText = false;
-		const result = this.replaceMacroArgs(tokens, macroArgs, (argTokens, reference) => {
+		const result = this.replaceMacroArgs(tokens, macroArgs, (argTokens, reference, interpolated) => {
 			if (isTextArg(argTokens)) {
-				forwardsText = reference.length === tokens.length;
+				if (!interpolated) forwardsText = reference.length === tokens.length;
 				return argTokens;
 			}
-			if (intoText || argTokens.length <= 1) return argTokens;
+			if ((intoText && !interpolated) || argTokens.length <= 1) return argTokens;
 			const { line, column } = reference[0] as Token;
 			return [{ type: "OPERATOR", value: "(", line, column }, ...argTokens, { type: "OPERATOR", value: ")", line, column }];
 		});
@@ -1260,10 +1260,21 @@ export class Assembler {
 	}
 
 	/** Replaces each macro parameter in `tokens`, or element of its rest parameter (`p[1]`), by what `replace` gives for its argument. */
-	private replaceMacroArgs(tokens: Token[], macroArgs: Map<string, Token[]>, replace: (argTokens: Token[], reference: Token[]) => Token[]): Token[] {
+	private replaceMacroArgs(
+		tokens: Token[],
+		macroArgs: Map<string, Token[]>,
+		replace: (argTokens: Token[], reference: Token[], interpolated: boolean) => Token[],
+		interpolated = false,
+	): Token[] {
 		const result: Token[] = [];
 		for (let i = 0; i < tokens.length; i++) {
 			const token = tokens[i] as Token;
+
+			if (token.type === "INTERPOLATED_STRING" && !token.argumentScope) {
+				const parts = token.parts.map((part) => (typeof part === "string" ? part : this.replaceMacroArgs(part, macroArgs, replace, true)));
+				result.push({ ...token, parts });
+				continue;
+			}
 
 			if (token.type !== "IDENTIFIER" || token.argumentScope || !macroArgs.has(token.value)) {
 				result.push(token);
@@ -1271,9 +1282,10 @@ export class Assembler {
 			}
 
 			// Token is a macro argument.
+			const argTokens = macroArgs.get(token.value) ?? [];
 
 			// Check for array access like `parms[0]`
-			if (i + 1 < tokens.length && tokens[i + 1]?.value === "[") {
+			if (argTokens[0]?.type === "ARRAY" && tokens[i + 1]?.value === "[") {
 				let j = i + 2;
 				let parenDepth = 0;
 				const indexTokens: Token[] = [];
@@ -1297,21 +1309,19 @@ export class Assembler {
 						currentLabel: this.lastGlobalLabel,
 					});
 
-					const argTokens = macroArgs.get(token.value) ?? [];
-
 					const expressions = argTokens[0]?.value as Token[][];
 
 					if (indexValue < 0 || indexValue >= expressions.length)
 						throw new Error(`Macro argument index ${indexValue} out of bounds for argument '${token.value}'.`);
 
-					result.push(...replace(expressions[indexValue] as Token[], tokens.slice(i, j + 1)));
+					result.push(...replace(expressions[indexValue] as Token[], tokens.slice(i, j + 1), interpolated));
 					i = j; // Advance main loop past `]`
 					continue;
 				}
 			}
 
 			// If not array access, it's a simple substitution
-			result.push(...replace(macroArgs.get(token.value) ?? [], [token]));
+			result.push(...replace(argTokens, [token], interpolated));
 		}
 		return result;
 	}

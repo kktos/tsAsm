@@ -503,7 +503,7 @@ export class Parser {
 
 		const startLine = instructionToken ? instructionToken.line : startToken.line;
 
-		const currentTokens = new Set(["IDENTIFIER", "NUMBER", "STRING", "LABEL", "LOCAL_LABEL", "ANONYMOUS_LABEL_REF", "ARRAY"]);
+		const currentTokens = new Set(["IDENTIFIER", "NUMBER", "STRING", "INTERPOLATED_STRING", "LABEL", "LOCAL_LABEL", "ANONYMOUS_LABEL_REF", "ARRAY"]);
 		const previousTokens = new Set(["OPERATOR", "COMMA", "DOT"]);
 		while (true) {
 			const token = this.peek();
