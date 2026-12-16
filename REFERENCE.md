@@ -556,7 +556,9 @@ loop:   dex             ; each call has its own LOOP
     wait
 ```
 
-The body reads the symbols around the call, a macro calling another one included: the inner macro sees the outer one's. An assignment in the body makes a variable of the call, and a variable outside with the same name doesn't change: with `count = 1`, `count` is still 1 after a call whose body says `count = count + 1`. `.let` assigns out of the call, in the scope around it: that's how a macro changes a variable of its caller, `.let count = count + 1`. (A [loop](#loops) has no scope, and a [function](#functions)'s `.let` stays in its call.)
+A namespaced macro's body resolves bare macro names and symbols in the namespace active at its declaration. This applies to both `.macro ::name` and an explicitly qualified declaration. Names written in arguments resolve where the arguments were passed, including when forwarded to another macro. An ordinary `.macro name` reads the symbols around the call, including an outer macro's symbols when it calls another macro.
+
+An assignment in the body makes a variable of the call, and a variable outside with the same name doesn't change. With `count = 1`, `count` is still 1 after a call whose body says `count = count + 1`. `.let` assigns out of the call, in the defining namespace for a namespaced macro or the caller's scope for an ordinary macro. (A [loop](#loops) has no scope, and a [function](#functions)'s `.let` stays in its call.)
 
 `.const` uses that same scope when a macro defines a constant.
 

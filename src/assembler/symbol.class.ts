@@ -176,15 +176,28 @@ export class PASymbolTable {
 		return [...this.scopeStack];
 	}
 
+	/** Capture the named scopes of a macro definition, excluding individual calls and procedures. */
+	captureNamespaceScopes(): readonly string[] {
+		return this.scopeStack.filter((scope) => scope === INTERNAL_GLOBAL || this.namespaceOwners.get(scope)?.kind === "namespace");
+	}
+
+	/** Temporarily replace the scope stack while keeping the symbols in each scope. */
+	useScopes(scopes: readonly string[]): () => void {
+		const previous = this.scopeStack;
+		this.scopeStack = [...scopes];
+		return () => {
+			this.scopeStack = previous;
+		};
+	}
+
 	/**
 	 * Runs `run` in a function call's scope: a new one, on top of the scopes where the function is defined instead of the
 	 * caller's. Its parameters are local to the call, and its body reads the symbols of where it's defined.
 	 * `label` is what messages call the scope: `function f`.
 	 */
 	withFunctionScope<T>(scopes: readonly string[], label: string, run: () => T): T {
-		const callerScopes = this.scopeStack;
 		const name = `${FUNCTION_SCOPE_PREFIX}${this.functionCalls++}__`;
-		this.scopeStack = [...scopes, name];
+		const restoreScopes = this.useScopes([...scopes, name]);
 		this.symbols.set(name, new Map());
 		this.scopeLabels.set(name, label);
 		try {
@@ -192,7 +205,7 @@ export class PASymbolTable {
 		} finally {
 			this.symbols.delete(name);
 			this.scopeLabels.delete(name);
-			this.scopeStack = callerScopes;
+			restoreScopes();
 		}
 	}
 
