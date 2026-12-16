@@ -1,8 +1,12 @@
 # tsAsm — changelog
 
-What was fixed or added since the code review (`tsAsm-code-review.md`), by PR, newest first.
-Each entry keeps its number from `TODO.md`, where it was tracked (1.1, 2.5 #9…): the entries and the TODO refer to each other by these numbers.
-The problem is described as it was before the fix, then the fix in _italics_.
+## 2.1.0
+
+- Added `.const name = value` for immutable constants with literal or computed names. In a macro, it uses the caller's scope, like `.let`.
+- Added `.enum Name` blocks for namespaced constants such as `Color::red`. Write one member per line, with an optional `= expression`. Numbering starts at zero and resumes one above each explicit value. Members are immutable and the declaration emits no bytes.
+- `.const` and `.let` both require `=` and unqualified definition names. Define a symbol inside its namespace and use `namespace::name` when reading it from elsewhere.
+
+Earlier entries are grouped by area and listed by PR, newest first. They keep their tracking numbers from `TODO.md`.
 
 ## Assembler
 
