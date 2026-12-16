@@ -289,7 +289,7 @@ export function buildGrammar(cpus: readonly CPUHandler[] = Object.values(handler
 				patterns: [
 					namedDirective("proc|procedure", "entity.name.function.tsasm"),
 					namedDirective("struct", "entity.name.type.struct.tsasm"),
-					namedDirective("namespace", "entity.name.namespace.tsasm"),
+					namedDirective("namespace|enum", "entity.name.namespace.tsasm"),
 					namedDirective("module", "entity.name.type.module.tsasm"),
 				],
 			},

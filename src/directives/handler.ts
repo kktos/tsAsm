@@ -14,11 +14,13 @@ import { AlignDirective } from "./align.directive";
 import { AssertDirective } from "./assert.directive";
 import { AssignDirective } from "./assign.directive";
 import { BreakDirective } from "./break.directive";
+import { ConstDirective } from "./const.directive";
 import { CpuDirective } from "./cpu.directive";
 import { DataDirective } from "./data.directive";
 import { DefineDirective } from "./define.directive";
 import type { DirectiveContext, DirectiveRuntime, IDirective } from "./directive.interface";
 import { EndDirective } from "./end.directive";
+import { EnumDirective } from "./enum.directive";
 import { EquDirective } from "./equ.directive";
 import { ExitMacroDirective } from "./exitmacro.directive";
 import { FillDirective } from "./fill.directive";
@@ -60,6 +62,7 @@ export class DirectiveHandler {
 		this.register("MACRO", new MacroDirective(runtime));
 
 		this.register("NAMESPACE", new NamespaceDirective(assembler));
+		this.register("ENUM", new EnumDirective(runtime));
 		this.register("STRUCT", new StructDirective(assembler, runtime.lister));
 
 		const procDirective = new ProcDirective(assembler, runtime.lister);
@@ -73,6 +76,7 @@ export class DirectiveHandler {
 		this.register("EQU", new EquDirective(assembler, runtime.lister));
 		this.register("=", new AssignDirective(assembler, runtime.lister));
 		this.register("LET", new LetDirective(assembler, runtime.lister));
+		this.register("CONST", new ConstDirective(assembler, runtime.lister));
 
 		this.register("OPTION", new OptionDirective(assembler));
 		this.register("INCLUDE", new IncludeDirective(assembler, runtime));

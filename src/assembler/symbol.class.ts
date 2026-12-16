@@ -36,6 +36,8 @@ interface PASymbol {
 	includeStack: IncludeStack;
 	/** The pass that last defined it, 0 outside the passes: see `isDefined`. */
 	definedInPass: number;
+	/** A .const definition resolves its own value on pass two. */
+	isComputedConstant?: boolean;
 	/** How many values it was given before pass 2, a value set up before assembling included: see `isAmbiguousForwardReference`. */
 	assignments: number;
 	/** The struct it's an instance of, an address: `player.tile` is its value and the field's offset. See `setStruct`. */
@@ -296,7 +298,25 @@ export class PASymbolTable {
 		this.defineConstant(labelName, value, source, true);
 	}
 
-	defineConstant(constantName: string, value: SymbolValue, source: SymbolSource, isLabel = false) {
+	/** The scope a macro exports to, skipping macro calls but keeping procedures. */
+	private assignmentScope(nonVolatile: boolean): string {
+		if (nonVolatile) {
+			for (let i = this.scopeStack.length - 1; i >= 0; i--) {
+				const scope = this.scopeStack[i] as string;
+				if (!scope.startsWith("@@") || scope.startsWith("@@proc")) return scope;
+			}
+		}
+		return this.scopeStack[this.scopeStack.length - 1] as string;
+	}
+
+	defineConstant(
+		constantName: string,
+		value: SymbolValue,
+		source: SymbolSource,
+		isLabelOrOptions: boolean | { nonVolatile?: boolean; computed?: boolean } = false,
+	): PASymbol {
+		const isLabel = isLabelOrOptions === true;
+		const { nonVolatile = false, computed = false } = typeof isLabelOrOptions === "boolean" ? {} : isLabelOrOptions;
 		let scope: Map<string, PASymbol> | undefined;
 		let name = "";
 		let ns = "";
@@ -305,27 +325,49 @@ export class PASymbolTable {
 			[ns, name] = constantName.split("::") as [string, string];
 			scope = ns.toLowerCase() === "global" ? this.symbols.get(INTERNAL_GLOBAL) : this.symbols.get(ns);
 		} else {
-			ns = this.scopeStack[this.scopeStack.length - 1] as string;
+			ns = this.assignmentScope(nonVolatile);
 			scope = this.symbols.get(ns);
 			name = constantName;
 		}
 
-		if (!scope) throw new Error(`defineConstant: PASymbol Namespace "${ns}" doesn't exist.`);
+		if (!scope) throw new Error(computed ? `Unknown namespace '${ns}'.` : `defineConstant: PASymbol Namespace "${ns}" doesn't exist.`);
 
 		name = name.toUpperCase();
 		const existing = scope.get(name);
-		if (existing) throw this.redefinitionError(existing);
-
-		scope.set(name, {
+		const site = this.symbolSite(source);
+		if (existing) {
+			// A pass-two definition may resolve its own value, but cannot take over another symbol.
+			const sameOrigin =
+				existing.includeStack.length === site.includeStack.length &&
+				existing.includeStack.every((frame, i) => {
+					const other = site.includeStack[i];
+					return frame.file === other?.file && frame.line === other?.line && frame.column === other?.column && frame.macro === other?.macro;
+				});
+			if (
+				!computed ||
+				this.pass !== 2 ||
+				!existing.isComputedConstant ||
+				existing.definedInPass !== 1 ||
+				existing.source !== site.source ||
+				existing.line !== site.line ||
+				existing.column !== site.column ||
+				!sameOrigin
+			)
+				throw this.redefinitionError(existing);
+		}
+		const symbol: PASymbol = {
 			name,
 			value,
 			isConstant: true,
 			isLabel,
 			namespace: ns,
-			...this.symbolSite(source),
+			...site,
 			definedInPass: this.pass,
 			assignments: 1,
-		});
+		};
+		if (computed) symbol.isComputedConstant = true;
+		scope.set(name, symbol);
+		return symbol;
 	}
 
 	/**
@@ -351,20 +393,7 @@ export class PASymbolTable {
 	}
 
 	defineVariable(variableName: string, value: SymbolValue, source: SymbolSource, nonVolatile = false) {
-		let ns = "";
-
-		if (nonVolatile) {
-			// Find the first non-volatile scope (bottom-up search)
-			for (let i = this.scopeStack.length - 1; i >= 0; i--) {
-				const key = this.scopeStack[i] as string;
-				const isVolatile = key.startsWith("@@") && !key.startsWith("@@proc");
-				if (!isVolatile) {
-					ns = key;
-					break;
-				}
-			}
-		}
-		if (!ns) ns = this.scopeStack[this.scopeStack.length - 1] as string;
+		const ns = this.assignmentScope(nonVolatile);
 
 		const scope = this.symbols.get(ns);
 		if (!scope) throw new Error(`PASymbol ${ns} doesn't exist.`);
@@ -424,19 +453,7 @@ export class PASymbolTable {
 			[ns, name] = symbolName.split("::") as [string, string];
 			scope = ns.toLowerCase() === "global" ? this.symbols.get(INTERNAL_GLOBAL) : this.symbols.get(ns);
 		} else {
-			if (nonVolatile) {
-				// Find the first non-volatile scope (bottom-up search)
-				for (let i = this.scopeStack.length - 1; i >= 0; i--) {
-					const key = this.scopeStack[i] as string;
-					const isVolatile = key.startsWith("@@") && !key.startsWith("@@proc");
-					if (!isVolatile) {
-						ns = key;
-						break;
-					}
-				}
-			}
-			if (!ns) ns = this.scopeStack[this.scopeStack.length - 1] as string;
-
+			ns = this.assignmentScope(nonVolatile);
 			scope = this.symbols.get(ns);
 			name = symbolName;
 		}
@@ -446,6 +463,7 @@ export class PASymbolTable {
 		name = name.toUpperCase();
 		const symbol = scope.get(name);
 		if (!symbol) throw new Error(`Unknown symbol "${ns === INTERNAL_GLOBAL ? "global" : ns}::${name}".`);
+		if (symbol.isComputedConstant) throw this.constantRedefinitionError(symbol);
 
 		scope.set(name, { ...symbol, value, definedInPass: this.pass, assignments: this.countAssignment(symbol) });
 	}

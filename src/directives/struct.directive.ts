@@ -7,7 +7,7 @@ import type { SymbolValue } from "../assembler/symbol.class";
 import type { ILister } from "../helpers/lister.class";
 import type { ScalarToken, Token } from "../shared/lexer/lexer.class";
 import { AsmError } from "../utils/error.utils";
-import { tokenText } from "../utils/token.utils";
+import { tokenText, tokensByLine } from "../utils/token.utils";
 import type { DirectiveContext, IDirective } from "./directive.interface";
 
 /** The fields of a fixed size, by their directive. */
@@ -69,7 +69,7 @@ export class StructDirective implements IDirective {
 		const seen = new Set<string>();
 		let offset = 0;
 
-		for (const line of byLine(body)) {
+		for (const line of tokensByLine(body)) {
 			const field = this.field(line, context);
 			if (field.name !== undefined) {
 				if (seen.has(field.name)) throw AsmError.at(`Field '${field.name}' is defined twice in struct ${name}.`, line[0] as Token);
@@ -122,22 +122,6 @@ export class StructDirective implements IDirective {
 			throw AsmError.at(`${written} count: ${value} isn't a whole number of bytes (0 or more).`, operand[0] as Token);
 		return value;
 	}
-}
-
-/** The tokens of each line, in order. */
-function byLine(tokens: Token[]): Token[][] {
-	const lines: Token[][] = [];
-	let current: Token[] = [];
-	for (const token of tokens) {
-		if (token.type === "EOF") continue;
-		if (current.length && (current[0] as Token).line !== token.line) {
-			lines.push(current);
-			current = [];
-		}
-		current.push(token);
-	}
-	if (current.length) lines.push(current);
-	return lines;
 }
 
 /**

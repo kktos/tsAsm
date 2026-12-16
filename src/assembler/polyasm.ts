@@ -38,6 +38,7 @@ const FUNCTION_DIRECTIVES = new Set([
 	"BREAK",
 	"RETURN",
 	"LET",
+	"CONST",
 	"LOG",
 	"ECHO",
 	"OUT",
