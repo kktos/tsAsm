@@ -32,7 +32,7 @@ export function readNamedAssignment(assembler: Assembler, directive: ScalarToken
 	const nameToken = nameTokens[0] ?? directive;
 	// A macro exports to its enclosing scope, while a function keeps its own symbols.
 	const isLocal = assembler.symbolTable.isFunctionScope();
-	const source = { filename: context.filename, line: nameToken.line, column: nameToken.column };
 	const identifier = nameTokens.length === 1 && nameToken.type === "IDENTIFIER" ? nameToken : undefined;
+	const source = { filename: context.filename, line: nameToken.line, column: nameToken.column, nameIsComputed: identifier === undefined };
 	return { name, value, struct, isLocal, source, identifier };
 }

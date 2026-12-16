@@ -1,7 +1,7 @@
 /**
  * outline.ts
  *
- * * A file's outline: its blocks (`.macro`, `.proc`, `.function`, `.namespace`) from its text, the `.segment`
+ * * A file's outline: its blocks (`.macro`, `.proc`, `.function`, `.namespace`, `.enum`) from its text, the `.segment`
  *   selections as markers, and in them the symbols the last assembly defined there, a local label under its global one.
  * * The workspace's symbols, for Cmd+T.
  * * Without the vscode module, so it can be tested.
@@ -11,7 +11,7 @@ import type { Block, Position } from "../cli/format/blocks";
 import type { Place } from "./places";
 import { type IndexEntry, valueText } from "./symbol-index";
 
-export type OutlineKind = "macro" | "proc" | "function" | "namespace" | "segment" | "label" | "constant" | "variable";
+export type OutlineKind = "macro" | "proc" | "function" | "namespace" | "enum" | "segment" | "label" | "constant" | "variable";
 
 export interface Range {
 	start: Position;
@@ -30,7 +30,7 @@ export interface OutlineNode {
 	children: OutlineNode[];
 }
 
-const CONTAINERS = new Set(["macro", "proc", "function", "namespace"]);
+const CONTAINERS = new Set(["macro", "proc", "function", "namespace", "enum"]);
 
 const compare = (a: Position, b: Position) => a.line - b.line || a.column - b.column;
 const placeRange = ({ line, column, endColumn }: Place): Range => ({ start: { line, column }, end: { line, column: endColumn } });
@@ -130,11 +130,17 @@ export interface WorkspaceSymbol {
 	place: Place;
 }
 
+export interface NamespaceDeclaration {
+	name: string;
+	kind: "namespace" | "enum";
+	place: Place;
+}
+
 /**
  * The workspace's symbols matching `query`, its chars in order, in any case: every symbol defined, but local and
  * anonymous labels, whose names repeat everywhere, and the namespaces, from the files' text.
  */
-export function workspaceSymbols(definitions: IndexEntry[], namespaces: { name: string; place: Place }[], query: string): WorkspaceSymbol[] {
+export function workspaceSymbols(definitions: IndexEntry[], namespaces: NamespaceDeclaration[], query: string): WorkspaceSymbol[] {
 	const symbols: WorkspaceSymbol[] = [];
 	const seen = new Set<string>();
 	const add = (symbol: WorkspaceSymbol) => {
@@ -149,7 +155,7 @@ export function workspaceSymbols(definitions: IndexEntry[], namespaces: { name: 
 		if (entry.symbol.namespace) symbol.container = entry.symbol.namespace;
 		add(symbol);
 	}
-	for (const { name, place } of namespaces) add({ name, kind: "namespace", place });
+	for (const declaration of namespaces) add(declaration);
 	return symbols;
 }
 

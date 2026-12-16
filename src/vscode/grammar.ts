@@ -205,6 +205,7 @@ export function buildGrammar(cpus: readonly CPUHandler[] = Object.values(handler
 				patterns: [
 					{ include: "#hex-block" },
 					{ include: "#define-block" },
+					{ include: "#enum-block" },
 					{ include: "#macro-header" },
 					{ include: "#function-header" },
 					{ include: "#loop-header" },
@@ -213,6 +214,8 @@ export function buildGrammar(cpus: readonly CPUHandler[] = Object.values(handler
 					{ include: "#reserve" },
 					{ include: "#option" },
 					{ include: "#cpu" },
+					namedAssignment("const", "variable.other.constant.tsasm"),
+					namedAssignment("let", "variable.other.tsasm"),
 					{
 						// `HEIGHT .equ 25`: a constant
 						match: String.raw`${SOS}(${ID})[ \t]+(\.)((?i:equ))${WORD_END}`,
@@ -284,12 +287,45 @@ export function buildGrammar(cpus: readonly CPUHandler[] = Object.values(handler
 
 			"loop-header": loopHeader(SOURCE_HEAD, WORD_END, OPERANDS_END),
 
+			"enum-block": {
+				begin: String.raw`${HEAD}(\.)((?i:enum))[ \t]+(${ID})${WORD_END}[ \t]*(\{)?`,
+				beginCaptures: headCaptures({
+					...directiveCaptures(2),
+					"4": { name: "entity.name.namespace.tsasm" },
+					"5": { name: "punctuation.section.block.tsasm" },
+				}),
+				end: String.raw`(\.)((?i:end))${WORD_END}|(\})`,
+				endCaptures: { ...directiveCaptures(1), "3": { name: "punctuation.section.block.tsasm" } },
+				patterns: [
+					{ include: "#comments" },
+					// The opening brace can also start the next line.
+					{ name: "punctuation.section.block.tsasm", match: String.raw`^[ \t]*\{` },
+					{
+						match: String.raw`(?:^|\G|(?<=\{))[ \t]*(${ID})(?=[ \t]*(?:=(?!=)|$|;|//|/\*|\}))`,
+						captures: { "1": { name: "variable.other.constant.tsasm" } },
+					},
+					{ include: "#enum-expression" },
+				],
+			},
+			"enum-expression": {
+				patterns: [
+					{
+						begin: String.raw`\{`,
+						end: String.raw`\}`,
+						beginCaptures: { "0": { name: "punctuation.section.block.tsasm" } },
+						endCaptures: { "0": { name: "punctuation.section.block.tsasm" } },
+						patterns: [{ include: "#enum-expression" }],
+					},
+					{ include: "#expression" },
+				],
+			},
+
 			// `.proc clearScreen`, `.namespace loader`, `.module GAME`, `.struct Sprite`
 			"named-block": {
 				patterns: [
 					namedDirective("proc|procedure", "entity.name.function.tsasm"),
 					namedDirective("struct", "entity.name.type.struct.tsasm"),
-					namedDirective("namespace|enum", "entity.name.namespace.tsasm"),
+					namedDirective("namespace", "entity.name.namespace.tsasm"),
 					namedDirective("module", "entity.name.type.module.tsasm"),
 				],
 			},
@@ -402,6 +438,14 @@ export function buildGrammar(cpus: readonly CPUHandler[] = Object.values(handler
 function namedDirective(directives: string, scope: string): Rule {
 	return {
 		match: String.raw`${HEAD}(\.)((?i:${directives}))[ \t]+(${ID})${WORD_END}`,
+		captures: headCaptures({ ...directiveCaptures(2), "4": { name: scope } }),
+	};
+}
+
+/** A literal definition name followed by the assignment operator. */
+function namedAssignment(directive: string, scope: string): Rule {
+	return {
+		match: String.raw`${HEAD}(\.)((?i:${directive}))[ \t]+(${ID})(?=[ \t]*=(?!=))`,
 		captures: headCaptures({ ...directiveCaptures(2), "4": { name: scope } }),
 	};
 }

@@ -132,6 +132,9 @@ describe("VS Code grammar", () => {
 		["HEIGHT .equ 25", "HEIGHT", "variable.other.constant.tsasm"],
 		["HEIGHT .equ 25", "equ", "keyword.control.directive.tsasm"],
 		["WIDTH = 40", "WIDTH", "variable.other.tsasm"],
+		[".const WIDTH=40", "WIDTH", "variable.other.constant.tsasm"],
+		[".let width = 40", "width", "variable.other.tsasm"],
+		['.const "max" + "X" = 39', "max", "string.quoted.double.tsasm"],
 		// blocks
 		[".macro print str", "print", "entity.name.function.macro.tsasm"],
 		[".macro print str", "str", "variable.parameter.tsasm"],
@@ -184,6 +187,18 @@ describe("VS Code grammar", () => {
 	it("reads a block comment over several lines", () => {
 		expect(scopeOf("/* block comment,\n   lda #1 */\n    nop", "lda #1")).toBe("comment.block.tsasm");
 		expect(scopeOf("/* block comment,\n   lda #1 */\n    nop", "nop")).toBe("keyword.other.mnemonic.tsasm");
+	});
+
+	it.each([
+		".enum Color\n    lda\n    white = $0F ; explicit\n.end\n    nop",
+		".enum Color { lda\n    white = $0F ; explicit\n}\n    nop",
+		".enum Color\n{ lda\n    white = $0F ; explicit\n}\n    nop",
+	])("colours enum members and resumes instruction colouring after the block", (source) => {
+		expect(scopeOf(source, "lda")).toBe("variable.other.constant.tsasm");
+		expect(scopeOf(source, "white")).toBe("variable.other.constant.tsasm");
+		expect(scopeOf(source, "$0F")).toBe("constant.numeric.hex.tsasm");
+		expect(scopeOf(source, "; explicit")).toBe("comment.line.semicolon.tsasm");
+		expect(scopeOf(source, "nop")).toBe("keyword.other.mnemonic.tsasm");
 	});
 
 	it("reads a .hex block's digits up to its .end", () => {

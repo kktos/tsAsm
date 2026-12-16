@@ -8,7 +8,7 @@
  * * From the text before the cursor and the last good assembly's index. Without the vscode module, so it can be tested.
  */
 
-import { scanBlocks } from "../cli/format/blocks";
+import { type Block, scanBlocks } from "../cli/format/blocks";
 import { blankComments } from "../cli/format/comments";
 import type { Cpu, Language, SystemFunction } from "./language";
 import { type IndexEntry, valueText } from "./symbol-index";
@@ -123,6 +123,8 @@ export function complete(context: SourceContext): Completion[] {
 	const { before, inComment, inString, statement } = lineBefore(context);
 	if (inComment || inString) return [];
 	const { language } = context;
+	const blocks = scanBlocks(context.text);
+	const enumeration = blocks.findLast((block) => inEnumBody(block, context));
 	const cpu = currentCpu(context);
 	const cpus = cpu ? [cpu] : language.cpus;
 	const mnemonics = new Set(cpus.flatMap(({ mnemonics }) => mnemonics));
@@ -135,7 +137,13 @@ export function complete(context: SourceContext): Completion[] {
 	const end = context.column;
 	const at = (text: string) => ({ start: end - text.length, end });
 
-	if (atHead) {
+	if (enumeration && !/^\s*[A-Za-z_]\w*\s*=(?!=)/.test(statement)) {
+		if (enumeration.openingBrace || !typed.startsWith(".")) return [];
+		const label = `.${caseOf(typed.slice(1), [])("END")}`;
+		return [{ label, kind: "directive", insert: label, ...at(typed) }];
+	}
+
+	if (atHead && !enumeration) {
 		if (typed.startsWith(".")) {
 			const directives = [...language.directives, ...cpus.flatMap(({ directives }) => directives)];
 			const write = caseOf(
@@ -165,14 +173,23 @@ export function complete(context: SourceContext): Completion[] {
 		return language.cpus.map(({ name }) => ({ label: name, kind: "cpu", insert: name, ...at(typed) }));
 
 	if (typed.startsWith(".")) return systemCompletions(language, at(typed), caseOf(typed.slice(1), []));
+	const definitions = enumeration
+		? context.definitions.filter(
+				({ symbol, target }) =>
+					symbol.namespace?.toUpperCase() !== enumeration.name?.toUpperCase() ||
+					target.file !== context.file ||
+					target.line < context.line ||
+					!insideBlock(enumeration, target.line, target.column),
+			)
+		: context.definitions;
 	const qualified = /^([A-Za-z_]\w*)::/.exec(typed);
 	if (qualified) {
 		const namespace = (qualified[1] as string).toUpperCase();
-		const symbols = distinct(context.definitions.filter(({ symbol }) => symbol.namespace?.toUpperCase() === namespace && isSymbol(symbol.kind)));
+		const symbols = distinct(definitions.filter(({ symbol }) => symbol.namespace?.toUpperCase() === namespace && isSymbol(symbol.kind)));
 		return symbols.map((entry) => symbolCompletion(entry, nameOf(entry), at(typed.slice(qualified[0].length))));
 	}
 	if (/^[:@!?~]/.test(typed)) return localLabels(context, at(typed));
-	return symbolsInScope(context, at(typed));
+	return symbolsInScope({ ...context, definitions }, at(typed), blocks, enumeration?.name);
 }
 
 /** The kinds of what an operand names. */
@@ -206,10 +223,10 @@ function symbolCompletion(entry: IndexEntry, label: string, range: { start: numb
 }
 
 /** The scopes around the cursor, in upper case: its namespace, and the procs, macros and functions it's in (`PROC INIT`). */
-function scopesAt(context: SourceContext): { namespace?: string; scopes: Set<string> } {
+function scopesAt(context: SourceContext, blocks: Block[]): { namespace?: string; scopes: Set<string> } {
 	const scopes = new Set<string>();
 	let namespace: string | undefined;
-	for (const block of scanBlocks(context.text)) {
+	for (const block of blocks) {
 		const inside =
 			(block.start.line < context.line || (block.start.line === context.line && block.start.column < context.column)) &&
 			(block.end.line > context.line || (block.end.line === context.line && block.end.column >= context.column));
@@ -220,16 +237,31 @@ function scopesAt(context: SourceContext): { namespace?: string; scopes: Set<str
 	return namespace === undefined ? { scopes } : { namespace, scopes };
 }
 
+function insideBlock(block: Block, line: number, column: number): boolean {
+	return (
+		(block.start.line < line || (block.start.line === line && block.start.column < column)) &&
+		(!block.closed || block.end.line > line || (block.end.line === line && block.end.column > column))
+	);
+}
+
+function inEnumBody(block: Block, { line, column }: SourceContext): boolean {
+	if (block.kind !== "enum" || !block.nameEnd || !insideBlock(block, line, column)) return false;
+	const brace = block.openingBrace;
+	return brace ? line > brace.line || (line === brace.line && column > brace.column) : line > block.nameEnd.line;
+}
+
 /** The symbols reachable by their bare name at the cursor, the other namespaces' qualified, and the namespaces. */
-function symbolsInScope(context: SourceContext, range: { start: number; end: number }): Completion[] {
-	const { namespace, scopes } = scopesAt(context);
+function symbolsInScope(context: SourceContext, range: { start: number; end: number }, blocks: Block[], enumName?: string): Completion[] {
+	const { namespace, scopes } = scopesAt(context, blocks);
+	const enumNamespace = enumName?.toUpperCase();
 	const items: Completion[] = [];
 	const spelled = new Map(context.namespaces.map((name) => [name.toUpperCase(), name]));
 	for (const entry of distinct(context.definitions)) {
 		const { symbol } = entry;
 		if (!isSymbol(symbol.kind) || symbol.name.includes(".") || symbol.name.includes("::")) continue;
 		const owner = symbol.namespace;
-		if (owner === undefined || owner.toUpperCase() === namespace) items.push(symbolCompletion(entry, nameOf(entry), range));
+		if (owner === undefined || owner.toUpperCase() === namespace || owner.toUpperCase() === enumNamespace)
+			items.push(symbolCompletion(entry, nameOf(entry), range));
 		else if (SCOPES.test(owner)) {
 			if (scopes.has(owner.toUpperCase())) items.push(symbolCompletion(entry, nameOf(entry), range));
 		} else items.push(symbolCompletion(entry, `${spelled.get(owner.toUpperCase()) ?? owner}::${nameOf(entry)}`, range));

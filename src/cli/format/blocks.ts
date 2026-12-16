@@ -20,11 +20,13 @@ export interface Position {
 
 export interface Block {
 	kind: BlockKind;
-	/** Its name, as written: a macro's, a proc's, a function's, a struct's, a namespace's, a segment's, a `.define`'s. */
+	/** Its name, as written. */
 	name?: string;
 	/** Where its name is, `nameEnd` after its last char. */
 	nameStart?: Position;
 	nameEnd?: Position;
+	/** Where a braced enum's body opens, which can be below its header. */
+	openingBrace?: Position;
 	/** Where its directive is. */
 	start: Position;
 	/** After its last char: its `.end` line's, its `}`. A segment's is its line's: it's a selection, not a block. */
@@ -257,7 +259,20 @@ export function scanBlocks(source: string): Block[] {
 		// `.function f(x) = x * 2` is one line.
 		if (kind === "function" && operands.some((token) => token.text.includes("="))) return false;
 		const named = kind === "macro" || kind === "proc" || kind === "function" || kind === "struct" || kind === "enum";
-		open.push({ block: block(kind, named ? operands[0] : undefined), closer: braced ? "brace" : "end" });
-		return braced;
+		const declaration = block(kind, named ? operands[0] : undefined);
+		let openingBrace = braced ? terminator : undefined;
+		// The enum parser accepts an opening brace after the header's line break.
+		if (kind === "enum" && terminator?.type === "newline") {
+			let next = i;
+			while (tokens[next]?.type === "newline") next++;
+			const token = tokens[next];
+			if (token?.type === "{") {
+				openingBrace = token;
+				i = next + 1;
+			}
+		}
+		if (kind === "enum" && openingBrace) declaration.openingBrace = { line: openingBrace.line, column: openingBrace.column };
+		open.push({ block: declaration, closer: openingBrace ? "brace" : "end" });
+		return openingBrace !== undefined;
 	}
 }

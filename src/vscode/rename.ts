@@ -62,6 +62,7 @@ const shortName = ({ symbol }: IndexEntry) => symbol.name.split(/::|\./).at(-1) 
  * `:loop`; undefined when it isn't written there, its name built by an expression.
  */
 export function nameIn(place: Place, entry: IndexEntry, text: string): Place | undefined {
+	if (entry.symbol.nameIsComputed && placeKey(place) === placeKey(entry.target)) return undefined;
 	const token = text.slice(place.column - 1, place.endColumn - 1);
 	const separator = token.lastIndexOf("::");
 	const from = separator < 0 ? 0 : separator + 2;

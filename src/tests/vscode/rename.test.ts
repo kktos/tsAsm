@@ -210,6 +210,15 @@ sprite: rts
 		expect(() => rename(main, 5, 6, "x")).toThrow("Only `sprite` here is a symbol's name.");
 	});
 
+	it("renames an enum member at bare and qualified references", () => {
+		const source = [".enum Color {", "red", "white = red + 2", "}", ".const limit = Color::red", ".db limit"].join("\n");
+		expect(rename(source, 2, 1, "black")["main.asm"]).toBe(source.replaceAll("red", "black"));
+	});
+
+	it("refuses to rename a constant whose computed name is written in a string", () => {
+		expect(() => rename('.const "bias" = 8\n.db bias', 2, 5, "offset")).toThrow("a name built by an expression can't be renamed");
+	});
+
 	it("refuses a name in a macro body that refers to another symbol at another call", () => {
 		const main = `
 .macro load

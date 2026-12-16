@@ -145,9 +145,9 @@ function buildIndex(
 	for (const reference of references) {
 		const { at, definition } = reference;
 		let { symbol } = reference;
-		const target = locate(symbol.site.location, symbol.name);
+		const target = locate(symbol.site.location, symbol.nameIsComputed ? undefined : symbol.name);
 		const text = lineText(target.file, target.line);
-		const written = text.slice(target.column - 1, target.endColumn - 1) || symbol.name;
+		const written = symbol.nameIsComputed ? symbol.name : text.slice(target.column - 1, target.endColumn - 1) || symbol.name;
 		// The assembler keeps a macro's parameters in upper case: as written, from its line.
 		if (symbol.parameters) symbol = { ...symbol, parameters: symbol.parameters.map((parameter) => spelling(parameter, text)) };
 		index.add({ place: definition ? target : locate(at), definition, symbol, target, written });
