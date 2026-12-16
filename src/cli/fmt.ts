@@ -68,6 +68,7 @@ export function parseFmtArgs(argv: string[]): FmtArgs | string[] | undefined {
 interface ProjectWords {
 	cpu: string | undefined;
 	macros: string[];
+	namespacedMacros: string[];
 	files: string[];
 }
 
@@ -140,8 +141,12 @@ function assembleProject(projectFile: string, output: FmtOutput): ProjectWords |
 		options.onStatement = ({ location: { file } }) => files.add(file ? resolve(fileHandler.basedir, file) : sourcePath);
 		const assembler = new Assembler(projectCpus(), fileHandler, options);
 		assembler.assemble(fileHandler.readSourceFile(sourceName));
-		const macros = [...assembler.macroHandler.macroDefinitions.values()].map(({ name }) => name.toUpperCase());
-		return { cpu: options.cpu, macros, files: [...files].sort() };
+		const macros: string[] = [];
+		const namespacedMacros: string[] = [];
+		for (const { name, namespace } of assembler.macroHandler.macroDefinitions.values()) {
+			(namespace ? namespacedMacros : macros).push(name);
+		}
+		return { cpu: options.cpu, macros, namespacedMacros, files: [...files].sort() };
 	} catch (e) {
 		output.error(e instanceof AsmError ? e.format() : `Error: ${e instanceof Error ? e.message : String(e)}`);
 		output.error("Not formatted: the project doesn't assemble.");
@@ -175,7 +180,7 @@ function formatFile(
 	// As VS Code gives it to the extension: without its byte order mark, kept when it's written.
 	const bom = source.startsWith("﻿") ? "﻿" : "";
 	const text = source.slice(bom.length);
-	const formatted = formatSource(text, options, statementTest(text, language, project.cpu, project.macros));
+	const formatted = formatSource(text, options, statementTest(text, language, project.cpu, project.macros, project.namespacedMacros));
 	if (formatted === text) return {};
 	const before = text.split("\n");
 	const after = formatted.split("\n");

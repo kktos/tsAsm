@@ -28,8 +28,14 @@ export function registerFormatting(projects: Projects): vscode.Disposable[] {
 		lang ??= language();
 		const text = document.getText();
 		const { cpu, definitions } = projects.sourceContext(document.uri);
-		const macros = definitions.filter(({ symbol }) => symbol.kind === "macro").map(({ symbol }) => symbol.name.toUpperCase());
-		const formatted = formatSource(text, options, statementTest(text, lang, cpu, macros)).split("\n");
+		const macros: string[] = [];
+		const namespacedMacros: string[] = [];
+		for (const { symbol } of definitions) {
+			if (symbol.kind !== "macro") continue;
+			if (symbol.namespace) namespacedMacros.push(`${symbol.namespace}::${symbol.name}`);
+			else macros.push(symbol.name);
+		}
+		const formatted = formatSource(text, options, statementTest(text, lang, cpu, macros, namespacedMacros)).split("\n");
 		const result: vscode.TextEdit[] = [];
 		for (let line = 0; line < document.lineCount; line++) {
 			if (range && (line < range.start.line || line > range.end.line)) continue;

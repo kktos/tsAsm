@@ -128,9 +128,8 @@ export function complete(context: SourceContext): Completion[] {
 	const cpu = currentCpu(context);
 	const cpus = cpu ? [cpu] : language.cpus;
 	const mnemonics = new Set(cpus.flatMap(({ mnemonics }) => mnemonics));
-	const macros = context.definitions.filter(({ symbol }) => symbol.kind === "macro");
-	const macroNames = new Set(macros.map(({ symbol }) => symbol.name.toUpperCase()));
-	const isHead = (word: string) => mnemonics.has(word.toUpperCase()) || macroNames.has(word.toUpperCase());
+	const macros = macroCalls(context, blocks);
+	const isHead = (word: string) => mnemonics.has(word.toUpperCase()) || macros.has(word.toUpperCase());
 
 	const typed = /(?:[A-Za-z_]\w*::)?[.:@!?~]?\w*$/.exec(before)?.[0] ?? "";
 	const { words, atHead } = statementWords(statement, typed, isHead);
@@ -158,8 +157,11 @@ export function complete(context: SourceContext): Completion[] {
 			heads(context.text, (word) => mnemonics.has(word.toUpperCase())),
 		);
 		const items: Completion[] = [...mnemonics].map((name) => ({ label: write(name), kind: "mnemonic", insert: write(name), ...at(typed) }));
-		for (const { symbol, written } of distinct(macros)) {
-			items.push({ label: written, kind: "macro", insert: written, detail: symbol.parameters?.join(", ") ?? "", ...at(typed) });
+		for (const {
+			entry: { symbol },
+			label,
+		} of macros.values()) {
+			items.push({ label, kind: "macro", insert: label, detail: symbol.parameters?.join(", ") ?? "", ...at(typed) });
 		}
 		return items;
 	}
@@ -204,6 +206,23 @@ const nameOf = ({ written, symbol }: IndexEntry) => (IDENTIFIER.test(written) ? 
 function distinct(entries: IndexEntry[]): IndexEntry[] {
 	const byKey = new Map(entries.map((entry) => [JSON.stringify([entry.symbol.kind, entry.symbol.namespace, entry.symbol.name]), entry]));
 	return [...byKey.values()];
+}
+
+/** The spellings available at this call site. A local macro takes precedence over a global one. */
+function macroCalls(context: SourceContext, blocks: Block[]) {
+	const { namespace } = scopesAt(context, blocks);
+	const calls = new Map<string, { entry: IndexEntry; label: string }>();
+	const macros = distinct(context.definitions.filter(({ symbol }) => symbol.kind === "macro"));
+	for (const entry of macros) {
+		const { symbol } = entry;
+		const qualifier = context.namespaces.find((name) => name.toUpperCase() === symbol.namespace) ?? symbol.namespace;
+		const label = qualifier ? `${qualifier}::${entry.written}` : symbol.name.includes("::") ? symbol.name : entry.written;
+		calls.set(label.toUpperCase(), { entry, label });
+	}
+	for (const entry of macros) {
+		if (namespace && entry.symbol.namespace === namespace) calls.set(entry.symbol.name, { entry, label: entry.written });
+	}
+	return calls;
 }
 
 function symbolCompletion(entry: IndexEntry, label: string, range: { start: number; end: number }): Completion {
@@ -357,8 +376,9 @@ function systemSignature(fn: SystemFunction, write: (name: string) => string = (
 export function signatureAt(context: SourceContext): Signature | undefined {
 	const { inComment, inString, statement } = lineBefore(context);
 	if (inComment || inString) return undefined;
-	const named = (kind: string, name: string) =>
-		context.definitions.find(({ symbol }) => symbol.kind === kind && symbol.name.split("::").at(-1)?.toUpperCase() === name.toUpperCase());
+	const namedFunction = (name: string) =>
+		context.definitions.find(({ symbol }) => symbol.kind === "function" && symbol.name.split("::").at(-1)?.toUpperCase() === name.toUpperCase());
+	const macros = macroCalls(context, scanBlocks(context.text));
 
 	// The innermost `(` not closed, and the commas after it at its depth.
 	const opens: { at: number; commas: number }[] = [];
@@ -380,23 +400,23 @@ export function signatureAt(context: SourceContext): Signature | undefined {
 				const fn = context.language.functions.find(({ name: each }) => each === short.slice(1).toUpperCase());
 				if (fn) return { ...systemSignature(fn), active: Math.min(call.commas, fn.parameters.length - 1), documentation: fn.description };
 			}
-			const fn = named("function", short);
+			const fn = namedFunction(short);
 			if (fn) return withActive(signature(fn.written, [...(fn.symbol.parameters ?? [])], "(", ")"), call.commas);
-			const macro = named("macro", short);
-			if (macro) return withActive(signature(macro.written, [...(macro.symbol.parameters ?? [])], "(", ")"), call.commas);
+			const macro = macros.get(name[0].toUpperCase());
+			if (macro) return withActive(signature(macro.label, [...(macro.entry.symbol.parameters ?? [])], "(", ")"), call.commas);
 		}
 	}
 
 	// A macro call's operands, `clear $10, 2`.
 	const cpu = currentCpu(context);
 	const mnemonics = new Set((cpu ? [cpu] : context.language.cpus).flatMap(({ mnemonics }) => mnemonics));
-	const isHead = (word: string) => mnemonics.has(word.toUpperCase()) || named("macro", word) !== undefined;
+	const isHead = (word: string) => mnemonics.has(word.toUpperCase()) || macros.has(word.toUpperCase());
 	const words = statement.trim().split(/\s+/);
 	const first = words[0]?.endsWith(":") || /^[:@!?~]/.test(words[0] ?? "") || (words[0] && !isHead(words[0]) && words.length > 1) ? 1 : 0;
 	const head = words[first];
 	if (!head || !/\s/.test(statement.slice(statement.indexOf(head) + head.length))) return undefined;
-	const macro = named("macro", head);
-	if (!macro || mnemonics.has(head.toUpperCase())) return undefined;
+	const macro = macros.get(head.toUpperCase());
+	if (!macro) return undefined;
 	const operands = statement.slice(statement.indexOf(head) + head.length);
 	let depth = 0;
 	let commas = 0;
@@ -405,7 +425,7 @@ export function signatureAt(context: SourceContext): Signature | undefined {
 		else if (char === ")" || char === "]") depth--;
 		else if (char === "," && depth === 0) commas++;
 	}
-	return withActive(signature(`${macro.written} `, [...(macro.symbol.parameters ?? [])], "", ""), commas);
+	return withActive(signature(`${macro.label} `, [...(macro.entry.symbol.parameters ?? [])], "", ""), commas);
 }
 
 /** The signature with its parameter at `index`: the last for a rest parameter, `...args`. */

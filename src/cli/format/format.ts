@@ -256,8 +256,16 @@ export function sameTokens(a: string, b: string): boolean {
  * The words starting a statement in `source`, for `formatSource`: on each line the mnemonics of the CPU there (the last
  * `.cpu` above, else `cpu`, the project's; every CPU's for a file in no project), and the `macros`, in upper case.
  */
-export function statementTest(source: string, language: { cpus: readonly StatementCpu[] }, cpu: string | undefined, macros: Iterable<string>): IsStatement {
+export function statementTest(
+	source: string,
+	language: { cpus: readonly StatementCpu[] },
+	cpu: string | undefined,
+	macros: Iterable<string>,
+	namespacedMacros: Iterable<string> = [],
+): IsStatement {
 	const macroNames = new Set(macros);
+	const scopedMacros = new Set(namespacedMacros);
+	const namespaces = scopedMacros.size > 0 ? scanBlocks(source).filter(({ kind }) => kind === "namespace") : [];
 	const find = (name: string) => language.cpus.find(({ names }) => names.includes(name.replace(/^["']|["']$/g, "").toUpperCase()));
 	const sets = new Map<StatementCpu | undefined, Set<string>>();
 	const mnemonicsOf = (current: StatementCpu | undefined) => {
@@ -273,5 +281,9 @@ export function statementTest(source: string, language: { cpus: readonly Stateme
 		current = (match && find(match[1] as string)) || current;
 		cpus.push(current);
 	}
-	return (word, line) => macroNames.has(word) || mnemonicsOf(cpus[line]).has(word);
+	return (word, line) => {
+		if (macroNames.has(word) || scopedMacros.has(word) || mnemonicsOf(cpus[line]).has(word)) return true;
+		const namespace = namespaces.findLast(({ start, end }) => start.line < line && line <= end.line)?.name;
+		return namespace !== undefined && scopedMacros.has(`${namespace.toUpperCase()}::${word}`);
+	};
 }

@@ -18,6 +18,98 @@ describe("Macro Handling", () => {
 		return { assembler, symbolTable, evaluator, lexer, tokenize };
 	};
 
+	describe("Namespace macros", () => {
+		it("uses an active namespace macro once declared, with global fallback in both passes", () => {
+			const { assembler } = setup();
+			assembler.assemble(`
+.macro quit(value) {
+    .db value
+}
+.namespace prodos
+    quit(1)
+.if .undef(quit) || .def(prodos::quit)
+    .error "Unexpected macro visibility"
+.end
+.macro ::QUIT(value) {
+    .db value, value
+}
+    quit(2)
+.end namespace
+.namespace other
+.macro ::quit(value) {
+    .db value, value, value
+}
+    quit(3)
+.end namespace
+    prodos::quit(4)
+    other::quit(5)
+    quit(6)
+.namespace prodos
+.proc wrapper
+    quit(7)
+.end
+.end namespace
+`);
+			expect(assembler.link()).toEqual([1, 2, 2, 3, 3, 3, 4, 4, 5, 5, 5, 6, 7, 7]);
+		});
+
+		it("exposes a local macro to .def by the same names used to call it", () => {
+			const { assembler } = setup();
+			assembler.assemble(`
+.namespace prodos
+.macro ::quit {
+    .db 1
+}
+.if .def(quit)
+    quit
+.end
+.end namespace
+.if .undef(quit) && .def(prodos::quit)
+    prodos::quit
+.end
+`);
+			expect(assembler.link()).toEqual([1, 1]);
+		});
+
+		it("preserves explicitly qualified names and ordinary definitions inside a namespace", () => {
+			const { assembler } = setup();
+			assembler.assemble(`
+.namespace prodos
+.macro local value {
+    .db value
+}
+.macro prodos::quit {
+    .db 2
+}
+.if .undef(quit)
+    prodos::quit
+.end
+.end namespace
+    local(1)
+`);
+			expect(assembler.link()).toEqual([2, 1]);
+		});
+
+		it("rejects a declaration with :: in the global namespace", () => {
+			const { assembler } = setup();
+			expect(() => assembler.assemble(".macro ::quit {}")).toThrow("A macro declared with '::' needs a named .namespace.");
+		});
+
+		it("rejects a duplicate qualified name when the namespace is reopened", () => {
+			const { assembler } = setup();
+			expect(() =>
+				assembler.assemble(`
+.namespace prodos
+.macro ::quit {}
+.end namespace
+.namespace PRODOS
+.macro ::QUIT {}
+.end namespace
+`),
+			).toThrow("Macro 'PRODOS::QUIT' redefined");
+		});
+	});
+
 	describe("Macro Argument Evaluation", () => {
 		it("should resolve a simple numeric macro argument in an expression", () => {
 			const { evaluator, tokenize } = setup();
