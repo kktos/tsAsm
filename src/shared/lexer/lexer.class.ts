@@ -304,6 +304,13 @@ export class AssemblyLexer {
 		// Comment - fast path for semicolon
 		if (ch === this.commentChar) return this.scanComment(startLine, startColumn);
 
+		// A leading namespace separator, used by `.macro ::name`.
+		if (ch === ":" && this.peek(1) === ":") {
+			this.advance();
+			this.advance();
+			return this.makeToken("OPERATOR", "::", startLine, startColumn);
+		}
+
 		// Local labels (':loop') and anonymous labels (':', ':-', ':++', ':+3'): elsewhere, their chars are lexed as usual ('!=')
 		if (ch === this.labelSyntax.localPrefix && this.isAlpha(this.peek(1))) return this.scanLocalLabel(startLine, startColumn);
 		if (ch === this.labelSyntax.anonMarker) {

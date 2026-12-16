@@ -82,6 +82,14 @@ describe("VS Code completion", () => {
 		expect(complete(context("\tcl|")).find(({ kind }) => kind === "macro")).toMatchObject({ label: "clear", detail: "addr, ...rest" });
 	});
 
+	it("offers the bare name in its namespace and the qualified name elsewhere", () => {
+		const source = ".namespace gfx\n.macro ::draw(tile) {}\n.end namespace\n";
+		const inside = context(source.replace(".end namespace", "\tdr|\n.end namespace"), source);
+		expect(labels(complete(inside), "macro")).toContain("draw");
+		expect(labels(complete(context("\tgfx::dr|", source)), "macro")).toEqual(["gfx::draw"]);
+		expect(signatureAt(context("\tgfx::draw(|", source))?.label).toBe("gfx::draw(tile)");
+	});
+
 	it("gives the directives after a dot, a CPU's own only for it", () => {
 		const items = labels(complete(context("\t.ma|")), "directive");
 		expect(items).toContain(".macro");

@@ -725,8 +725,9 @@ export class Assembler {
 
 				case "IDENTIFIER": {
 					// PRIORITY 1: MACRO
-					if (this.macroHandler.isMacro(token.value)) {
-						this.macroHandler.expandMacro(token);
+					const definition = this.macroHandler.lookupMacro(token.value);
+					if (definition) {
+						this.macroHandler.expandMacro(token, definition);
 						break;
 					}
 
@@ -862,10 +863,10 @@ export class Assembler {
 				}
 
 				case "IDENTIFIER": {
-					if (this.macroHandler.isMacro(token.value)) {
-						const definition = this.macroHandler.macroDefinitions.get(token.value);
-						this.reportReference(token, () => definition && macroInfo(definition));
-						this.macroHandler.expandMacro(token);
+					const definition = this.macroHandler.lookupMacro(token.value);
+					if (definition) {
+						this.reportReference(token, () => macroInfo(definition));
+						this.macroHandler.expandMacro(token, definition);
 						break;
 					}
 
@@ -1332,7 +1333,8 @@ function segmentAttributes(seg: SegmentDefinition): SegmentAttributes {
 function macroInfo(definition: MacroDefinition): SymbolInfo {
 	const rest = definition.restParameter === undefined ? [] : [`...${definition.restParameter}`];
 	return {
-		name: definition.name,
+		name: definition.namespace ? definition.name.slice(definition.namespace.length + 2) : definition.name,
+		...(definition.namespace ? { namespace: definition.namespace } : {}),
 		kind: "macro",
 		parameters: [...definition.parameters, ...rest],
 		site: { location: { file: definition.file, line: definition.line, column: definition.column }, includeStack: definition.includeStack },

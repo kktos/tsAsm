@@ -325,6 +325,11 @@ export class PASymbolTable {
 		return current;
 	}
 
+	/** The innermost named namespace, even inside a procedure or a macro call. */
+	getActiveNamedNamespace(): string | undefined {
+		return this.scopeStack.findLast((scope) => this.namespaceOwners.get(scope)?.kind === "namespace");
+	}
+
 	getCurrentScope() {
 		const current = this.scopeStack[this.scopeStack.length - 1] as string;
 		return this.symbols.get(current);

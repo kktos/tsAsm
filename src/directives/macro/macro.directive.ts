@@ -1,5 +1,5 @@
 import { LOCAL_OPTIONS } from "../../assembler/options";
-import type { IdentifierToken, ScalarToken } from "../../shared/lexer/lexer.class";
+import type { ScalarToken } from "../../shared/lexer/lexer.class";
 import { AsmError } from "../../utils/error.utils";
 import type { DirectiveContext, DirectiveRuntime, IDirective } from "../directive.interface";
 import type { MacroDefinition } from "./macro.interface";
@@ -15,10 +15,9 @@ export class MacroDirective implements IDirective {
 	}
 
 	public handlePassTwo(directive: ScalarToken, _context: DirectiveContext) {
-		const nameToken = this.macroName(directive);
-
-		const definition = this.runtime.macroHandler.macroDefinitions.get(nameToken.value);
-		if (!definition) throw new Error(`Unable to find the definition of macro '${nameToken.value}'.`);
+		const { name } = this.macroName(directive);
+		const definition = this.runtime.macroHandler.macroDefinitions.get(name);
+		if (!definition) throw new Error(`Unable to find the definition of macro '${name}'.`);
 
 		this.runtime.macroHandler.markReached(definition.name);
 		this.runtime.parser.setPosition(definition.endPosition);
@@ -26,14 +25,12 @@ export class MacroDirective implements IDirective {
 
 	/** Pass 1: Parses and stores a macro definition. */
 	public handleMacroDefinition(directive: ScalarToken, context: DirectiveContext) {
-		const nameToken = this.macroName(directive);
-
-		const macroName = nameToken.value;
+		const { name: macroName, written, namespace } = this.macroName(directive);
 
 		// Pass 2 skips a definition by looking it up by name, so a name can only be defined once.
 		const existing = this.runtime.macroHandler.macroDefinitions.get(macroName);
 		if (existing) {
-			const error = new AsmError(`Macro '${nameToken.raw ?? macroName}' redefined: a macro can only be defined once.`);
+			const error = new AsmError(`Macro '${namespace ? macroName : written}' redefined: a macro can only be defined once.`);
 			const { file, line, column, includeStack } = existing;
 			error.notes.push({ message: "first defined here", location: { file, line, column }, includeStack });
 			throw error;
@@ -48,6 +45,7 @@ export class MacroDirective implements IDirective {
 
 		this.runtime.macroHandler.macroDefinitions.set(macroName, {
 			name: macroName,
+			namespace,
 			parameters,
 			restParameter,
 			body: bodyTokens,
@@ -59,17 +57,27 @@ export class MacroDirective implements IDirective {
 
 		this.runtime.lister.directive(
 			directive,
-			`${nameToken.raw}(${parameters.join(", ")}${restParameter ? `${parameters.length ? ", " : ""}...${restParameter}` : ""})`,
+			`${written}(${parameters.join(", ")}${restParameter ? `${parameters.length ? ", " : ""}...${restParameter}` : ""})`,
 		);
 	}
 
 	/** The macro's name, on the directive's line: a word on the next line is the body's. */
-	private macroName(directive: ScalarToken): IdentifierToken {
+	private macroName(directive: ScalarToken): { name: string; written: string; namespace?: string } {
 		const token = this.runtime.parser.peek();
 		if (!token || token.type === "EOF" || token.line !== directive.line) throw AsmError.at("A macro needs a name.", directive);
+		if (token.type === "OPERATOR" && token.value === "::") {
+			this.runtime.parser.advance();
+			const local = this.runtime.parser.peek();
+			if (local?.type !== "IDENTIFIER" || local.line !== token.line || local.column !== token.column + 2 || local.value.includes("::"))
+				throw AsmError.at("Write a macro name immediately after '::'.", token);
+			const namespace = this.runtime.symbolTable.getActiveNamedNamespace();
+			if (!namespace) throw AsmError.at("A macro declared with '::' needs a named .namespace.", token);
+			this.runtime.parser.advance();
+			return { name: `${namespace}::${local.value}`, written: `::${local.raw ?? local.value}`, namespace };
+		}
 		if (token.type !== "IDENTIFIER") throw AsmError.at("A macro needs a name.", token);
 		this.runtime.parser.advance();
-		return token as IdentifierToken;
+		return { name: token.value, written: token.raw ?? token.value };
 	}
 
 	/**

@@ -5,6 +5,8 @@ import type { IncludeStack } from "../../utils/error.utils";
 /** Represents a defined Macro. */
 export interface MacroDefinition {
 	name: string;
+	/** The namespace of a `.macro ::name` declaration. Its registry name includes this prefix. */
+	namespace?: string;
 	parameters: string[];
 	restParameter?: string;
 	body: Token[];

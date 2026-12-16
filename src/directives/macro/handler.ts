@@ -36,7 +36,25 @@ export class MacroHandler {
 	}
 
 	public isMacro(name: string): boolean {
-		return this.macroDefinitions.has(name);
+		return this.lookupMacro(name) !== undefined;
+	}
+
+	/** Bare names prefer the current namespace's opt-in macros once their declarations are reached. */
+	public lookupMacro(name: string): MacroDefinition | undefined {
+		return this.resolveMacro(name, false);
+	}
+
+	private resolveMacro(name: string, reachedOnly: boolean): MacroDefinition | undefined {
+		if (!name.includes("::")) {
+			const namespace = this.symbolTable.getActiveNamedNamespace();
+			if (namespace) {
+				const qualified = `${namespace}::${name}`;
+				const local = this.macroDefinitions.get(qualified);
+				if (local?.namespace && this.reached.has(qualified)) return local;
+			}
+		}
+		const definition = this.macroDefinitions.get(name);
+		if (definition && (!(reachedOnly || definition.namespace) || this.reached.has(name))) return definition;
 	}
 
 	/** The `.macro` of `name` was reached in this pass. */
@@ -46,15 +64,13 @@ export class MacroHandler {
 
 	/** Whether the macro is defined at this point of the source, as `PASymbolTable.isDefined` for a symbol. */
 	public isDefined(name: string): boolean {
-		return this.reached.has(name.toUpperCase());
+		return this.resolveMacro(name.toUpperCase(), true) !== undefined;
 	}
 
-	/** Pass 2: Expands a macro by injecting its tokens into the stream with argument substitution. */
-	public expandMacro(macroToken: ScalarToken) {
-		const macroName = macroToken.value;
-		const definition = this.macroDefinitions.get(macroName);
-
-		if (!definition) throw new Error(`Macro '${macroName}' not defined.`);
+	/** Expands a macro by injecting its tokens into the stream with argument substitution. */
+	public expandMacro(macroToken: ScalarToken, definition = this.lookupMacro(macroToken.value)) {
+		if (!definition) throw new Error(`Macro '${macroToken.value}' not defined.`);
+		const macroName = definition.name;
 
 		// Stop runaway recursion before it exhausts memory.
 		const activeExpansions = this.parser.tokenStreamStack.filter((stream) => stream.macroName).length;

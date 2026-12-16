@@ -10,6 +10,14 @@ const format = (source: string, options: Partial<FormatOptions> = {}, macros: st
 	formatSource(source, { ...SPACES, ...options }, (word) => MNEMONICS.has(word) || macros.includes(word));
 
 describe("VS Code formatting", () => {
+	it("puts bare calls in their namespace and qualified calls in the opcode column", () => {
+		const source = ".namespace gfx\npaint 7\n.end namespace\ngfx::paint 8\npaint: rts";
+		const isStatement = statementTest(source, language(), "6502", [], ["GFX::PAINT"]);
+		expect(formatSource(source, SPACES, isStatement)).toBe(
+			"        .namespace  gfx\n        paint   7\n        .end    namespace\n        gfx::paint  8\npaint:  rts",
+		);
+	});
+
 	it("puts the labels, mnemonics, operands and comments in their columns", () => {
 		expect(
 			format(`

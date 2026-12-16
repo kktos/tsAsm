@@ -184,10 +184,11 @@ export function scanBlocks(source: string): Block[] {
 		const block = (kind: BlockKind, nameToken?: Token): Block => {
 			const result: Block = { kind, start, end: start, closed: false };
 			if (nameToken) {
-				const name = nameToken.text.replace(/\(.*$/, "");
+				const prefix = kind === "macro" && nameToken.text.startsWith("::") ? 2 : 0;
+				const name = nameToken.text.slice(prefix).replace(/\(.*$/, "");
 				result.name = name;
-				result.nameStart = { line: nameToken.line, column: nameToken.column };
-				result.nameEnd = { line: nameToken.line, column: nameToken.column + name.length };
+				result.nameStart = { line: nameToken.line, column: nameToken.column + prefix };
+				result.nameEnd = { line: nameToken.line, column: nameToken.column + prefix + name.length };
 			}
 			blocks.push(result);
 			return result;

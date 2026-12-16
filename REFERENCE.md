@@ -529,6 +529,21 @@ A loop only generates lines, as if the block were written out once per iteration
 
 A macro name can only be defined once: defining it again is an error.
 
+Plain `.macro name` defines a global macro, even inside a namespace. To define a macro in the current named namespace, write `.macro ::name`:
+
+```as
+.namespace prodos
+.macro ::QUIT {
+    ; macro body
+}
+    QUIT
+.end namespace
+
+    prodos::QUIT
+```
+
+After the declaration, a bare call such as `QUIT` looks in the current namespace first and then among global macros. A qualified call such as `prodos::QUIT` selects that macro from anywhere. Different namespaces can each declare their own `::QUIT`. The `::name` declaration requires a named namespace. An explicitly qualified definition such as `.macro prodos::QUIT` still uses the full name for calls, including from inside `prodos`.
+
 Each call has a scope of its own: what the body defines, labels, constants and variables, is the call's. A macro with a label can be called twice, and the label isn't seen out of the call: `jmp loop` after a `wait` is `Undefined symbol 'LOOP'.`, and a symbol of the same name outside keeps its value. The parameters are local to the call too, and hide a symbol of the same name.
 
 ```as
