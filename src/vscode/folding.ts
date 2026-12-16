@@ -18,7 +18,7 @@ export interface Fold {
 }
 
 /** The blocks that hold code, which a label's code doesn't run past. */
-const CONTAINERS = new Set(["macro", "proc", "function", "namespace"]);
+const CONTAINERS = new Set(["macro", "proc", "function", "namespace", "enum"]);
 
 const REGION = /^\s*(?:;|\/\/)\s*#?region\b/i;
 const END_REGION = /^\s*(?:;|\/\/)\s*#?endregion\b/i;

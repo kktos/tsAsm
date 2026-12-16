@@ -86,6 +86,17 @@ sprite:	rts
 `),
 		).toEqual(["3:1 sprite label declaration", "5:11 sprite label", "7:6 posX variable"]);
 	});
+
+	it("colours enum members and constants as readonly, leaving a computed name's string to the grammar", () => {
+		const source = ['.const "bias" = 8', ".enum Color", "red = bias", ".end", ".const limit = Color::red", ".db limit"].join("\n");
+		expect(tokens(source)).toEqual([
+			"3:1 red variable declaration readonly",
+			"3:7 bias variable readonly",
+			"5:8 limit variable declaration readonly",
+			"5:23 red variable readonly",
+			"6:5 limit variable readonly",
+		]);
+	});
 });
 
 describe("VS Code semantic token scopes", () => {

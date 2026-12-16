@@ -12,6 +12,7 @@ import { scanBlocks } from "../cli/format/blocks";
 import type { AddressHint } from "./addresses";
 import { type Analysis, analyse, type Diagnostic, type Files, isProjectFile } from "./analysis";
 import type { ListingLine } from "./listing";
+import type { NamespaceDeclaration } from "./outline";
 import type { Place } from "./places";
 import { RenameError, type RenameEdit, type RenameSymbol, readText, renameProjects, renameSymbol } from "./rename";
 import { findReferences, type IndexEntry, type SymbolIndex, symbolKey } from "./symbol-index";
@@ -122,15 +123,15 @@ export class Projects implements vscode.Disposable {
 	}
 
 	/** Every project's definitions, and the namespaces of their source files, from their text as it is now. */
-	workspaceDefinitions(): { definitions: IndexEntry[]; namespaces: { name: string; place: Place }[] } {
+	workspaceDefinitions(): { definitions: IndexEntry[]; namespaces: NamespaceDeclaration[] } {
 		const files = editorFiles();
 		const sources = new Set([...this.analyses.values()].flatMap((analysis) => [...analysis.sources]));
 		const namespaces = [...sources].flatMap((file) => {
 			const text = readText(files, file);
 			if (text === undefined) return [];
-			return scanBlocks(text).flatMap(({ kind, name, nameStart, nameEnd }) =>
-				kind === "namespace" && name && nameStart && nameEnd
-					? [{ name, place: { file, line: nameStart.line, column: nameStart.column, endColumn: nameEnd.column } }]
+			return scanBlocks(text).flatMap<NamespaceDeclaration>(({ kind, name, nameStart, nameEnd }) =>
+				(kind === "namespace" || kind === "enum") && name && nameStart && nameEnd
+					? [{ kind, name, place: { file, line: nameStart.line, column: nameStart.column, endColumn: nameEnd.column } }]
 					: [],
 			);
 		});
@@ -291,7 +292,8 @@ function namespacesOf(files: Files, sources: Iterable<string>): string[] {
 	for (const file of sources) {
 		const text = readText(files, file);
 		if (text === undefined) continue;
-		for (const { kind, name } of scanBlocks(text)) if (kind === "namespace" && name && !names.has(name.toUpperCase())) names.set(name.toUpperCase(), name);
+		for (const { kind, name } of scanBlocks(text))
+			if ((kind === "namespace" || kind === "enum") && name && !names.has(name.toUpperCase())) names.set(name.toUpperCase(), name);
 	}
 	return [...names.values()];
 }

@@ -86,6 +86,8 @@ describe("VS Code completion", () => {
 		const items = labels(complete(context("\t.ma|")), "directive");
 		expect(items).toContain(".macro");
 		expect(items).toContain(".else");
+		expect(items).toContain(".const");
+		expect(items).toContain(".enum");
 		expect(items).not.toContain(".=");
 		const own = LANGUAGE.cpus.find(({ directives }) => directives.length > 0);
 		if (own) {
@@ -93,6 +95,16 @@ describe("VS Code completion", () => {
 			expect(labels(complete(context(`\t.cpu ${own.name}\n\t.|`)), "directive")).toContain(name);
 			expect(labels(complete(context("\t.|")), "directive")).not.toContain(name);
 		}
+	});
+
+	it("completes earlier enum members inside values and qualified members outside the block", () => {
+		const source = ".const base = 5\n.enum Color { red = base\nwhite = red + 1\nblue\n}\n";
+		const inside = complete(context(source.replace("red + 1", "r|"), source));
+		expect(labels(inside, "constant")).toEqual(expect.arrayContaining(["base", "red"]));
+		expect(labels(inside, "constant")).not.toContain("white");
+		expect(labels(inside, "constant")).not.toContain("blue");
+		expect(complete(context(source.replace("blue", "bl|"), source))).toEqual([]);
+		expect(labels(complete(context(".db color::|", source)), "constant")).toEqual(["red", "white", "blue"]);
 	});
 
 	it("gives the symbols in scope in an operand, another namespace's qualified, and the namespaces", () => {

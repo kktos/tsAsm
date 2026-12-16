@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { scanBlocks } from "../../cli/format/blocks";
 import { analyse } from "../../vscode/analysis";
-import { buildOutline, type OutlineNode, workspaceSymbols } from "../../vscode/outline";
+import { foldingRanges } from "../../vscode/folding";
+import { buildOutline, type NamespaceDeclaration, type OutlineNode, workspaceSymbols } from "../../vscode/outline";
 import type { SymbolIndex } from "../../vscode/symbol-index";
 
 const PROJECT = `
@@ -102,11 +103,22 @@ describe("VS Code outline", () => {
 		const twice = [...index.definitions("/p/main.asm"), ...indexOf(MAIN).definitions("/p/main.asm")];
 		expect(buildOutline(scanBlocks(MAIN), twice)).toHaveLength(7);
 	});
+
+	it("groups members under their enum and folds a block with its brace on the next line", () => {
+		const source = [".enum Color", "{ red", "  white = 5", "}", ".const width = Color::white"].join("\n");
+		expect(outline(source)).toEqual([
+			"enum Color [] 1:1-4:2",
+			"  constant red [$00 (0)] 2:3-2:6",
+			"  constant white [$05 (5)] 3:3-3:8",
+			"constant width [$05 (5)] 5:8-5:13",
+		]);
+		expect(foldingRanges(source, scanBlocks(source), [])).toEqual([{ start: 1, end: 3 }]);
+	});
 });
 
 describe("VS Code workspace symbols", () => {
 	const index = indexOf(MAIN);
-	const namespaces = [{ name: "gfx", place: { file: "/p/main.asm", line: 13, column: 12, endColumn: 15 } }];
+	const namespaces: NamespaceDeclaration[] = [{ kind: "namespace", name: "gfx", place: { file: "/p/main.asm", line: 13, column: 12, endColumn: 15 } }];
 	const symbols = (query: string) =>
 		workspaceSymbols(index.definitions(), namespaces, query).map(({ kind, name, container }) => `${kind} ${name}${container ? ` in ${container}` : ""}`);
 
@@ -127,5 +139,10 @@ describe("VS Code workspace symbols", () => {
 	it("keeps the symbols whose name has the query's chars in order, in any case", () => {
 		expect(symbols("SRT")).toEqual(["label start", "label sprite in GFX"]);
 		expect(symbols("xyz")).toEqual([]);
+	});
+
+	it("finds an enum by its declared name", () => {
+		const declaration: NamespaceDeclaration = { kind: "enum", name: "Color", place: { file: "/p/main.asm", line: 1, column: 7, endColumn: 12 } };
+		expect(workspaceSymbols([], [declaration], "clr")).toEqual([declaration]);
 	});
 });

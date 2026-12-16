@@ -20,6 +20,7 @@ type SymbolSource = {
 	filename: string;
 	line: number | string;
 	column: number;
+	nameIsComputed?: boolean;
 };
 interface PASymbol {
 	name: string;
@@ -32,6 +33,7 @@ interface PASymbol {
 	/** None for a constant given to the assembler, defined in the project file or on the command line: see `definePresetConstant`. */
 	line?: number | string;
 	column?: number;
+	nameIsComputed?: boolean;
 	/** The `.include` directives its file was reached through. */
 	includeStack: IncludeStack;
 	/** The pass that last defined it, 0 outside the passes: see `isDefined`. */
@@ -119,9 +121,15 @@ export class PASymbolTable {
 	}
 
 	/** The place a symbol keeps: where it's written, in a macro body too, and the macro calls and includes that led there. */
-	private symbolSite(source: SymbolSource): Pick<PASymbol, "source" | "line" | "column" | "includeStack"> {
+	private symbolSite(source: SymbolSource): Pick<PASymbol, "source" | "line" | "column" | "includeStack" | "nameIsComputed"> {
 		const { location, includeStack } = this.definitionSite(source);
-		return { source: location.file ?? source.filename, line: location.line ?? source.line, column: location.column ?? source.column, includeStack };
+		return {
+			source: location.file ?? source.filename,
+			line: location.line ?? source.line,
+			column: location.column ?? source.column,
+			includeStack,
+			...(source.nameIsComputed ? { nameIsComputed: true } : {}),
+		};
 	}
 
 	/**
@@ -593,6 +601,7 @@ export class PASymbolTable {
 	private info(symbol: PASymbol): SymbolInfo {
 		const site = { location: { file: symbol.source, line: symbol.line, column: symbol.column }, includeStack: symbol.includeStack };
 		const info: SymbolInfo = { name: symbol.name, kind: "variable", site };
+		if (symbol.nameIsComputed) info.nameIsComputed = true;
 		const namespace = this.namespaceName(symbol.namespace);
 		if (namespace) info.namespace = namespace;
 		if (symbol.value instanceof UserFunction) {
