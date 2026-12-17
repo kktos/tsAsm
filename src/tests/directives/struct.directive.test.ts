@@ -1012,3 +1012,90 @@ p: .res Sprite { x: 1, y: 256 }
 		});
 	});
 });
+
+describe(".union", () => {
+	const types = `
+.union Value
+    lo .byte
+    word .word
+    raw .res 3
+        .res 4
+.end
+`;
+
+	it("overlays fields and sizes the union to its largest reservation", () => {
+		expect(bytesOf(`${types}
+view = $80 as Value
+entry: .res Value, $ff
+    lda view.word
+    .byte Value.lo, Value.word, Value.raw, .size(Value), .size(entry)
+    .word entry.lo, entry.word
+`)).toEqual([255, 255, 255, 255, 0xa5, 0x80, 0, 0, 0, 4, 4, 0, 0x10, 0, 0x10]);
+	});
+
+	it("writes just the selected member and fills the remaining bytes", () => {
+		expect(bytesOf(`${types}
+    .res Value { word: $1234 }, $ff
+    .ds Value { raw: [2, 3] }, $ee
+    .fill Value {}, $dd
+`)).toEqual([0x34, 0x12, 0xff, 0xff, 2, 3, 0xee, 0xee, 0xdd, 0xdd, 0xdd, 0xdd]);
+	});
+
+	it("embeds unions and applies embedded member defaults when selected", () => {
+		expect(bytesOf(`
+.struct Point
+    x .byte 1
+    y .byte 2
+.end
+.union Choice {
+    point .res Point
+    address .long
+}
+.struct Item
+    tag .byte 9
+    value .res Choice
+    tail .byte 8
+.end
+    .res Item { value: { point: { y: 7 } } }, $ff
+    .res Item, $ee
+    .byte Item.value.point.y, Item.tail
+`)).toEqual([9, 1, 7, 0xff, 0xff, 8, 9, 0xee, 0xee, 0xee, 0xee, 8, 2, 5]);
+	});
+
+	it("gives each array element its own member selection", () => {
+		expect(bytesOf(`${types}
+items: .res Value[3] { { lo: 7 }, {}, { word: $1234 } }, $ff
+    .byte .size(items), items[2].word - items
+`)).toEqual([7, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x34, 0x12, 0xff, 0xff, 12, 8]);
+	});
+
+	it("records one fixup at the selected member's offset", () => {
+		const segments = newAssembler().assemble(`${types}
+.segment RELOC { reloc: true }
+.segment RELOC
+    nop
+entry: .res Value { word: later }, $ff
+later: nop
+`);
+		expect(segments.find((segment) => segment.name === "RELOC")).toMatchObject({
+			data: [0xea, 5, 0, 0xff, 0xff, 0xea],
+			relocs: [{ offset: 1, size: 2, segment: "RELOC", targetOffset: 5 }],
+		});
+	});
+
+	it.each([
+		["lo: 1, word: 2", "A union initializer can select only one member."],
+		["lo: 1, lo: 2", "Field 'lo' is given twice."],
+		["other: 1", "'other' is not a field of union Value"],
+	])("rejects invalid union initializers (%s)", (values, message) => {
+		expect(() => bytesOf(`${types}\n    .res Value { ${values} }`)).toThrow(message);
+	});
+
+	it.each(["lo .byte 1", "raw .res 2, 1"])("rejects a default declared on a union member (%s)", (field) => {
+		expect(() => bytesOf(`.union Value\n    ${field}\n.end`)).toThrow("A union member cannot declare a default value.");
+	});
+
+	it("rejects duplicate union member names", () => {
+		expect(() => bytesOf(".union Value\n    lo .byte\n    lo .word\n.end")).toThrow("Field 'lo' is defined twice in union Value.");
+	});
+});
