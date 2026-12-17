@@ -136,7 +136,7 @@ start: lda #0`;
 		const formatted = `        .struct Sprite
             lda     .word
             x:      .byte
-                    .res    2
+            .res    2
         .end
 start:  lda     #0`;
 		expect(format(source)).toBe(formatted);

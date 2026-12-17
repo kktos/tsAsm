@@ -207,7 +207,7 @@ function layout(fields: Fields, depth: number, options: FormatOptions, indentStr
 	const stop = (column: number) => (options.insertSpaces ? column : Math.ceil(column / tabSize) * tabSize);
 	const indent = depth * tabSize;
 	const fieldColumn = indentStructField ? stop(options.opcodeColumn) + indent : 0;
-	const columnOffset = indentStructField ? fieldColumn : indent;
+	const columnOffset = indentStructField && fields.label !== undefined ? fieldColumn : indent;
 	const opcodeColumn = stop(options.opcodeColumn) + columnOffset;
 	const operandColumn = stop(options.operandColumn) + columnOffset;
 	const commentColumn = stop(options.commentColumn);
