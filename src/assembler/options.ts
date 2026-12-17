@@ -84,13 +84,13 @@ export function isFunctionRecursion(value: unknown): value is number {
 }
 
 /** What each option's value can be, the values the help lists, and what the error message says it must be (`one of <text>` unless given). */
-const OPTION_VALUES: Record<OptionName, { isValid: (value: unknown) => boolean; text: string; expected?: string }> = {
-	"local.prefix": { isValid: isLabelChar, text: LABEL_CHARS_TEXT },
-	"anon.marker": { isValid: isLabelChar, text: LABEL_CHARS_TEXT },
-	"listing.case": { isValid: isListingCase, text: LISTING_CASES_TEXT },
-	"listing.data": { isValid: isListingData, text: LISTING_DATA_TEXT },
-	"repeat.start": { isValid: isLoopStart, text: LOOP_STARTS_TEXT },
-	"for.start": { isValid: isLoopStart, text: LOOP_STARTS_TEXT },
+const OPTION_VALUES: Record<OptionName, { isValid: (value: unknown) => boolean; text: string; choices?: readonly OptionValue[]; expected?: string }> = {
+	"local.prefix": { isValid: isLabelChar, text: LABEL_CHARS_TEXT, choices: LABEL_CHARS },
+	"anon.marker": { isValid: isLabelChar, text: LABEL_CHARS_TEXT, choices: LABEL_CHARS },
+	"listing.case": { isValid: isListingCase, text: LISTING_CASES_TEXT, choices: LISTING_CASES },
+	"listing.data": { isValid: isListingData, text: LISTING_DATA_TEXT, choices: LISTING_DATA },
+	"repeat.start": { isValid: isLoopStart, text: LOOP_STARTS_TEXT, choices: LOOP_STARTS },
+	"for.start": { isValid: isLoopStart, text: LOOP_STARTS_TEXT, choices: LOOP_STARTS },
 	"function.recursion": { isValid: isFunctionRecursion, text: FUNCTION_RECURSION_TEXT, expected: `a whole number from ${FUNCTION_RECURSION_TEXT}` },
 };
 
@@ -107,6 +107,11 @@ export function findOptionName(name: string): OptionName | undefined {
 /** The values the option `name` can take, as the error messages list them. */
 export function optionValuesText(name: OptionName): string {
 	return OPTION_VALUES[name].text;
+}
+
+/** The discrete values of an option, if it has a fixed list. */
+export function optionValueChoices(name: OptionName): readonly OptionValue[] {
+	return OPTION_VALUES[name].choices ?? [];
 }
 
 /** Why `value` can't be the value of the option `name`, or undefined when it can. */
