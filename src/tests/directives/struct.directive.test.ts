@@ -709,8 +709,85 @@ items = $80 as Sprite[2]
 			expect(() => bytesOf(`${SPRITE}\np: .res Sprite[${length}]\nlater = 2`)).toThrow(/Struct array length/);
 		});
 
-		it("rejects field initializers on an array", () => {
-			expect(() => bytesOf(`${SPRITE}\np: .res Sprite[2] { x: 1 }`)).toThrow("Initializers require a single struct.");
+		describe("per-element initializers", () => {
+			const types = `
+.struct Point
+    x .byte 10
+    y .byte 20
+    tag .res 2, "OK"
+        .res 1
+.end
+`;
+
+			it.each(["res", "ds", "fill"])("initializes array elements by position with .%s", (directive) => {
+				expect(
+					bytesOf(`${types}
+items: .${directive} Point[4] {
+    { x: .min(3, 5), tag: [65] },
+    {},
+    { y: 30 },
+}, $fe
+    .byte .size(items), .size(items[2]), items[2].y - items
+`),
+				).toEqual([3, 20, 65, 0xfe, 0xfe, 10, 20, 79, 75, 0xfe, 10, 30, 79, 75, 0xfe, 10, 20, 79, 75, 0xfe, 20, 5, 11]);
+			});
+
+			it("initializes embedded arrays at multiple depths", () => {
+				expect(
+					bytesOf(`${types}
+.struct Trail
+    flag .byte 7
+    points .res Point[2]
+.end
+.struct Game
+    trails .res Trail[2]
+    endFlag .byte 8
+.end
+record: .res Game { trails: { {}, { points: { { x: 42 } } } } }, $fd
+`),
+				).toEqual([7, 10, 20, 79, 75, 0xfd, 10, 20, 79, 75, 0xfd, 7, 42, 20, 79, 75, 0xfd, 10, 20, 79, 75, 0xfd, 8]);
+			});
+
+			it("writes relocations for explicit and default fields at the correct element offsets", () => {
+				const assembler = new Assembler(new Cpu6502Handler(), new MockFileHandler(), {
+					logger: new Logger({ sink: new MemorySink(), enabled: false }),
+				});
+				const segments = assembler.assemble(`
+.segment CODE { reloc: true }
+.segment CODE
+    nop
+target: nop
+.struct Entry
+    ptr .word target
+.end
+items: .res Entry[4] { { ptr: 0 }, {}, { ptr: later } }
+later: nop
+`);
+				expect(segments[0]).toMatchObject({
+					data: [0xea, 0xea, 0, 0, 1, 0, 10, 0, 1, 0, 0xea],
+					relocs: [
+						{ offset: 4, size: 2, segment: "CODE", targetOffset: 1 },
+						{ offset: 6, size: 2, segment: "CODE", targetOffset: 10 },
+						{ offset: 8, size: 2, segment: "CODE", targetOffset: 1 },
+					],
+				});
+			});
+
+			it("accepts an empty initializer for a zero-length array", () => {
+				expect(bytesOf(`${types}\nitems: .res Point[0] {}\n    .byte .size(items)`)).toEqual([0]);
+			});
+
+			it.each([
+				[2, "x: 1", "Struct array element 0 needs its values in { }."],
+				[2, "{},, {}", "Missing a struct array element before ','."],
+				[2, "{} { x: 1 }", "Unexpected '{' after the array element's values."],
+				[1, "{}, {}", "Too many initializers for a struct array of length 1."],
+				[0, "{}", "Too many initializers for a struct array of length 0."],
+				[2, "{ z: 1 }", "'z' is not a field of struct Point"],
+				[2, "{ x: 1, x: 2 }", "Field 'x' is given twice."],
+			])("rejects invalid initializers for Point[%s] { %s }", (length, values, message) => {
+				expect(() => bytesOf(`${types}\nitems: .res Point[${length}] { ${values} }`)).toThrow(message);
+			});
 		});
 
 		it.each(["-1", "2", "3 / 2", '"A"'])("rejects an invalid array index %s", (index) => {

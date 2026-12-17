@@ -469,10 +469,22 @@ enemies = $0300 as Sprite[4]
     ldy #.size(enemies[2])
 ```
 
-- The length is a non-negative whole number known at the declaration. `.res`, `.ds` and `.fill` reserve contiguous elements, applying the struct’s defaults to each element and filling the remaining bytes with the optional fill byte (zero by default). Explicit field initializers require a single struct.
+- The length is a non-negative whole number known at the declaration. `.res`, `.ds` and `.fill` reserve contiguous elements, applying the struct’s defaults to each element and filling the remaining bytes with the optional fill byte (zero by default).
 - `as Sprite[4]` types an existing address without emitting bytes. It also works with `.equ` and `.let`.
 - Subscripts are zero-based whole numbers. An out-of-bounds index is an error. `sprites` is the base address, `sprites[2]` is the third element’s address, and `sprites[2].tile` adds the field’s offset. In a relocatable segment those addresses remain relocatable.
 - `.size(sprites)` gives the total byte size (48 above), and `.size(sprites[2])` gives one element’s byte size (12).
+
+Give individual elements their values in order, starting at index zero:
+
+```as
+sprites: .res Sprite[4] {
+    { x: 10, name: "HERO" },
+    {},
+    { x: 30 },
+}, $FF
+```
+
+Each element uses a braced list of named fields. Separate element blocks with commas, with an optional trailing comma. `{}` keeps an element’s defaults and advances to the next element. Omitted trailing elements and unspecified fields keep their defaults. The fill byte after the outer `}` applies throughout the array. Excess elements, missing element blocks and invalid field values are errors.
 
 ### Nested structs
 
@@ -505,12 +517,13 @@ An embedded struct can take explicit values in a nested initializer:
 hero: .res Player {
     flags: 1,
     pos: { x: 30 },
+    trail: { {}, { y: 40 } },
 }, $FF
 ```
 
-Here `pos.x` is 30 and `pos.y` keeps its default of 20. Each level uses the same comma and trailing-comma rules. An empty block keeps all the embedded defaults. The fill byte belongs after the outer closing brace and applies throughout the instance. Embedded arrays use their element defaults.
+Here `pos.x` is 30 and `pos.y` keeps its default of 20. The `trail` initializer sets `trail[1].y` to 40. Each level uses the same comma and trailing-comma rules. An empty block keeps all the embedded defaults. The fill byte belongs after the outer closing brace and applies throughout the instance.
 
-Later: per-element initializers for struct arrays, and `.union`.
+Later: `.union`.
 
 ## Conditional assembly
 

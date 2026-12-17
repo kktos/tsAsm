@@ -12,6 +12,7 @@ import type { DirectiveContext, DirectiveRuntime, IDirective } from "./directive
 
 /** The arguments of a `.res`: its count, its filler after a comma, and the values of its struct's fields in `{ }` after the count. */
 type FillArguments = { countTokens: Token[]; fillerTokens: Token[] | null; values?: { brace: Token; tokens: Token[] } };
+type InitializerContext = DirectiveContext & { addr: number };
 
 /** The most bytes one `.fill` or `.align` writes: 1 MB. The bytes are built in memory, and hundreds of MB crashed Node. */
 export const MAX_FILL = 0x100000;
@@ -57,8 +58,6 @@ export class FillDirective implements IDirective {
 		const fillerValue = fillerTokens ? this.runtime.evaluator.evaluateAsNumber(fillerTokens, context) : 0;
 		assertFitsInBytes(fillerValue, 1, `.${directive.value} value:`);
 
-		if (values && struct instanceof StructArrayType)
-			throw AsmError.at("Struct arrays take field defaults and a filler byte. Initializers require a single struct.", values.brace);
 		if (values && !struct)
 			throw AsmError.at(`Values in { } are a struct's fields: .${directive.value} ${tokensText(countTokens)} reserves no struct.`, values.brace);
 
@@ -66,7 +65,7 @@ export class FillDirective implements IDirective {
 		const byteValue = fillerValue & 0xff;
 		const bytes = Array.from({ length: count }, () => byteValue);
 		const addr = context.PC.value;
-		if (struct instanceof StructType && values) this.writeFields(bytes, struct, values.tokens, 0, { ...context, addr });
+		if (struct && values) this.writeValues(bytes, struct, values.tokens, 0, { ...context, addr });
 		else if (struct && count > 0) this.writeDefaults(bytes, struct, 0, addr);
 
 		if (count > 0) {
@@ -80,6 +79,25 @@ export class FillDirective implements IDirective {
 				hasText: false,
 			});
 		}
+	}
+
+	private writeValues(bytes: number[], layout: StructLayout, tokens: Token[], elementOffset: number, context: InitializerContext) {
+		if (layout instanceof StructArrayType) this.writeArray(bytes, layout, tokens, elementOffset, context);
+		else this.writeFields(bytes, layout, tokens, elementOffset, context);
+	}
+
+	private writeArray(bytes: number[], array: StructArrayType, tokens: Token[], arrayOffset: number, context: InitializerContext) {
+		const stride = StructType.sizeOf(array.element);
+		let index = 0;
+		for (const entry of initializerEntries(tokens, "Missing a struct array element before ','.")) {
+			const at = entry[0];
+			if (index >= array.length) throw AsmError.at(`Too many initializers for a struct array of length ${array.length}.`, at);
+			if (at.type !== "LBRACE") throw AsmError.at(`Struct array element ${index} needs its values in { }.`, at);
+			this.writeFields(bytes, array.element, nestedValues(entry, "the array element's values"), arrayOffset + index * stride, context);
+			index++;
+		}
+		if (stride === 0) return;
+		for (; index < array.length; index++) this.writeDefaults(bytes, array.element, arrayOffset + index * stride, context.addr);
 	}
 
 	/**
@@ -97,7 +115,7 @@ export class FillDirective implements IDirective {
 	/**
 	 * Writes explicit values and defaults at their field offsets. The filler covers padding and any remaining bytes.
 	 */
-	private writeFields(bytes: number[], struct: StructType, tokens: Token[], elementOffset: number, context: DirectiveContext & { addr: number }) {
+	private writeFields(bytes: number[], struct: StructType, tokens: Token[], elementOffset: number, context: InitializerContext) {
 		const given = new Set<string>();
 		for (const { nameToken, name, valueTokens } of fieldValues(tokens)) {
 			let field: StructField;
@@ -112,9 +130,11 @@ export class FillDirective implements IDirective {
 			const at = valueTokens[0] as Token;
 			const offset = elementOffset + field.offset;
 			if (field.kind === "struct") {
-				if (field.layout instanceof StructArrayType) throw AsmError.at(`Struct array field '${name}' takes its type's defaults.`, nameToken);
-				if (at.type !== "LBRACE") throw AsmError.at(`Nested struct field '${name}' needs its values in { }.`, at);
-				this.writeFields(bytes, field.layout, nestedFields(valueTokens), offset, context);
+				if (at.type !== "LBRACE") {
+					const kind = field.layout instanceof StructArrayType ? "Struct array field" : "Nested struct field";
+					throw AsmError.at(`${kind} '${name}' needs its values in { }.`, at);
+				}
+				this.writeValues(bytes, field.layout, nestedValues(valueTokens, "the nested field's values"), offset, context);
 				continue;
 			}
 			const brace = valueTokens.find((token) => token.type === "LBRACE");
@@ -231,6 +251,16 @@ export class FillDirective implements IDirective {
 
 /** The fields' values in `{ }`, `name: value` separated by commas with an optional trailing comma. */
 function* fieldValues(tokens: Token[]) {
+	for (const [nameToken, ...valueTokens] of initializerEntries(tokens, "Missing a field's value before ','.")) {
+		if (nameToken.type !== "LABEL") throw AsmError.at(`Expected a field's name and a colon, as 'x: 10', at '${tokenText(nameToken)}'.`, nameToken);
+		const name = (nameToken.raw as string | undefined) ?? (nameToken.value as string);
+		if (valueTokens.length === 0) throw AsmError.at(`Missing the value of field '${name}'.`, nameToken);
+		yield { nameToken, name, valueTokens };
+	}
+}
+
+/** Initializer entries separated by top-level commas, with an optional trailing comma. */
+function* initializerEntries(tokens: Token[], missingEntry: string): Generator<[Token, ...Token[]]> {
 	let start = 0;
 	let braceDepth = 0;
 	let bracketDepth = 0;
@@ -245,29 +275,25 @@ function* fieldValues(tokens: Token[]) {
 			break;
 		}
 
-		const nameToken = tokens[start] as Token;
-		if (start === index) throw AsmError.at("Missing a field's value before ','.", nameToken);
-		if (nameToken.type !== "LABEL") throw AsmError.at(`Expected a field's name and a colon, as 'x: 10', at '${tokenText(nameToken)}'.`, nameToken);
-		const name = (nameToken.raw as string | undefined) ?? (nameToken.value as string);
-		const valueTokens = tokens.slice(start + 1, index);
-		if (valueTokens.length === 0) throw AsmError.at(`Missing the value of field '${name}'.`, nameToken);
-		yield { nameToken, name, valueTokens };
+		const first = tokens[start] as Token;
+		if (start === index) throw AsmError.at(missingEntry, first);
+		yield [first, ...tokens.slice(start + 1, index)];
 		start = index + 1;
 	}
 }
 
-/** Read the nested initializer's braces as one field value. */
-function nestedFields(tokens: Token[]): Token[] {
+/** Read one braced initializer, including any nested initializers. */
+function nestedValues(tokens: Token[], description: string): Token[] {
 	let depth = 0;
 	for (const [index, token] of tokens.entries()) {
 		if (token.type === "LBRACE") depth++;
 		if (token.type === "RBRACE" && --depth === 0) {
 			const extra = tokens[index + 1];
-			if (extra) throw AsmError.at(`Unexpected '${tokenText(extra)}' after the nested field's values.`, extra);
+			if (extra) throw AsmError.at(`Unexpected '${tokenText(extra)}' after ${description}.`, extra);
 			return tokens.slice(1, index);
 		}
 	}
-	throw AsmError.at("Missing '}' after the nested field's values.", tokens[0] as Token);
+	throw AsmError.at(`Missing '}' after ${description}.`, tokens[0] as Token);
 }
 
 /** The tokens as written, for a message. */

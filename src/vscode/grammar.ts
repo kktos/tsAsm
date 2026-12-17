@@ -368,7 +368,7 @@ export function buildGrammar(cpus: readonly CPUHandler[] = Object.values(handler
 				],
 			},
 
-			// A reservation can have a block of field values, with nested blocks for embedded structs.
+			// Reservation initializers can nest blocks for embedded structs and array elements.
 			reserve: {
 				begin: String.raw`${HEAD}(\.)((?i:res|ds|fill))${WORD_END}`,
 				beginCaptures: headCaptures(directiveCaptures(2)),
