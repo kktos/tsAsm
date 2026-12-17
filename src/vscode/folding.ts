@@ -17,8 +17,8 @@ export interface Fold {
 	kind?: "comment" | "region";
 }
 
-/** The blocks that hold code, which a label's code doesn't run past. */
-const CONTAINERS = new Set(["macro", "proc", "function", "namespace", "enum"]);
+/** Blocks that begin a new declaration, where a preceding label's fold ends. */
+const CONTAINERS = new Set(["macro", "proc", "function", "namespace", "enum", "struct", "union"]);
 
 const REGION = /^\s*(?:;|\/\/)\s*#?region\b/i;
 const END_REGION = /^\s*(?:;|\/\/)\s*#?endregion\b/i;

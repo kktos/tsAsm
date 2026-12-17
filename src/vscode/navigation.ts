@@ -220,6 +220,8 @@ const SYMBOL_KINDS: Record<OutlineKind, vscode.SymbolKind> = {
 	function: vscode.SymbolKind.Method,
 	namespace: vscode.SymbolKind.Namespace,
 	enum: vscode.SymbolKind.Enum,
+	struct: vscode.SymbolKind.Struct,
+	union: vscode.SymbolKind.Struct,
 	segment: vscode.SymbolKind.Package,
 	label: vscode.SymbolKind.Field,
 	constant: vscode.SymbolKind.Constant,

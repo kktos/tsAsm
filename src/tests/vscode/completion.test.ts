@@ -96,12 +96,20 @@ describe("VS Code completion", () => {
 		expect(items).toContain(".else");
 		expect(items).toContain(".const");
 		expect(items).toContain(".enum");
+		expect(items).toContain(".union");
 		expect(items).not.toContain(".=");
 		const own = LANGUAGE.cpus.find(({ directives }) => directives.length > 0);
 		if (own) {
 			const name = `.${(own.directives[0] as string).toLowerCase()}`;
 			expect(labels(complete(context(`\t.cpu ${own.name}\n\t.|`)), "directive")).toContain(name);
 			expect(labels(complete(context("\t.|")), "directive")).not.toContain(name);
+		}
+	});
+
+	it.each(["struct", "union"])("completes a named %s in top-level and embedded array reservations", (directive) => {
+		const source = `.${directive} Value {\n    word .word\n    lo .byte\n}\n.struct Packet\n    values .res Value[2]\n.end\n`;
+		for (const edited of ["    .res Va|[2]", source.replace("values .res Value[2]", "values .res Va|[2]")]) {
+			expect(labels(complete(context(edited, source)), "constant")).toContain("Value");
 		}
 	});
 

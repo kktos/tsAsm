@@ -161,6 +161,14 @@ start:  lda     #0`;
 		);
 	});
 
+	it("indents per-element blocks within embedded array initializers", () => {
+		const source = "p: .res Player {\ntrail: {\n{},\n{\nx: 1,\n},\n},\n}, $ff";
+		const formatted =
+			"p:      .res    Player {\n            trail: {\n                {},\n                {\n                    x: 1,\n                },\n            },\n        }, $ff";
+		expect(format(source)).toBe(formatted);
+		expect(format(formatted)).toBe(formatted);
+	});
+
 	it("indents a braced struct nested in another block using tabs", () => {
 		const source = ".if 1 {\n.struct Point {\nx .byte\ny .word\n}\n}";
 		expect(format(source, { insertSpaces: false })).toBe("\t\t.if\t\t1 {\n\t\t\t.struct\tPoint {\n\t\t\t\tx\t\t.byte\n\t\t\t\ty\t\t.word\n\t\t\t}\n\t\t}");
