@@ -2,7 +2,7 @@
 
 ## 2.6.0
 
-- **PR pending** (TODO 4.7) — Struct arrays could only repeat their type’s defaults. _Added positional field initializers for individual elements in standalone and embedded arrays. Empty element blocks, omitted trailing elements and unspecified fields keep their defaults._
+- **#275** (TODO 4.7) — Struct arrays could only repeat their type’s defaults. _Added positional field initializers for individual elements in standalone and embedded arrays. Empty element blocks, omitted trailing elements and unspecified fields keep their defaults._
 
 - **#274** (TODO 4.7) — Struct instances had to be declared one at a time, and fields could only reserve raw bytes for another struct. _Added fixed-length struct arrays, embedded structs and arrays, and nested field initializers. Array indices are zero-based and bounds-checked. Omitted fields keep their defaults._
 
