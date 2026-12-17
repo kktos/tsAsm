@@ -25,6 +25,21 @@ base .equ 2
 		expect(asm.symbolTable.lookupSymbol("white")).toBeUndefined();
 	});
 
+	it("counts declared members with .size(), including members that share a value", () => {
+		const asm = makeAssembler();
+		asm.assemble(`
+.db .size(Color)
+.enum Color { black = -2, red = 5, alias = red }
+.enum Empty {}
+.macro emitSize name
+    .db .size(name)
+.end
+.db .size(color), .size("Color"), .size(Empty)
+emitSize Color
+`);
+		expect(asm.link()).toEqual([3, 3, 3, 0, 3]);
+	});
+
 	it("accepts comma-separated members in either block form, including trailing commas", () => {
 		const asm = makeAssembler();
 		asm.assemble(`

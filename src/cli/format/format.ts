@@ -8,6 +8,7 @@
  *   line, a block comment's lines and a raw block's text (`.define`, `.hex`, a `.segment`'s definition).
  * * A block's body (`.macro`, `.proc`, `.function`, `.if`, `.repeat`, `.for`) is indented one level, its labels staying at
  *   the line's start; a namespace's isn't, as it may run to the end of the file.
+ * * Struct field names start one level below the `.struct` directive, with their size directives in a separate column.
  * * Checked: the result must have the same tokens as the source, else the source is given back as it is.
  * * Without the vscode module: shared by the VS Code extension and the CLI, so the two lay a source out the same way.
  */
@@ -59,21 +60,21 @@ export interface StatementCpu {
 interface Fields {
 	label?: string;
 	opcode?: string;
-	/** What follows the opcode, as written: after `}`, with the whitespace before it. */
+	/** What follows the opcode, as written: after a brace, with the whitespace before it. */
 	operand?: string;
 	comment?: string;
 	/** Whether a `/*` on the line isn't closed on it. */
 	opensComment: boolean;
 }
 
-const BODY_KINDS = new Set<Block["kind"]>(["macro", "proc", "function", "if", "loop"]);
+const BODY_KINDS = new Set<Block["kind"]>(["macro", "proc", "function", "if", "loop", "struct"]);
 const RAW_KINDS = new Set<Block["kind"]>(["define", "hex", "segment", "enum"]);
 
 /** `source` laid out in columns. */
 export function formatSource(source: string, options: FormatOptions, isStatement: IsStatement): string {
 	const lines = source.split("\n");
 	const blocks = scanBlocks(source);
-	const depths = lineDepths(lines.length, blocks);
+	const layouts = lineLayouts(lines, blocks);
 	const raw = rawLines(blocks, lines);
 
 	let inComment = false;
@@ -86,27 +87,33 @@ export function formatSource(source: string, options: FormatOptions, isStatement
 			return text;
 		}
 		if (raw.has(line)) return text;
-		const fields = splitFields(body, (word) => isStatement(word.replace(/\..*$/, "").toUpperCase(), line));
+		const { depth, structField } = layouts[index]!;
+		const fields = splitFields(body, (word) => !structField && isStatement(word.replace(/\..*$/, "").toUpperCase(), line));
 		if (!fields) return text;
 		if (fields.opensComment) inComment = true;
 		if (fields.label === undefined && fields.opcode === undefined) return text;
-		const depth = options.indentBlocks ? (depths[index] ?? 0) : 0;
-		return layout(fields, depth, options) + cr;
+		return layout(fields, options.indentBlocks ? depth : 0, options, options.indentBlocks && structField) + cr;
 	});
 	const result = formatted.join("\n");
 	return sameTokens(source, result) ? result : source;
 }
 
-/** Each line's depth, from 0: how many blocks' bodies it's in, a branch's `.else` at its `.if`'s depth. */
-function lineDepths(count: number, blocks: Block[]): number[] {
-	const depths = Array.from({ length: count }, () => 0);
+/** Each line's enclosing block depth and whether it contains a struct field. */
+function lineLayouts(lines: string[], blocks: Block[]): { depth: number; structField: boolean }[] {
+	const layouts = lines.map(() => ({ depth: 0, structField: false }));
 	for (const block of blocks) {
 		if (!BODY_KINDS.has(block.kind)) continue;
-		const last = block.closed ? block.end.line - 1 : block.end.line;
-		for (let line = block.start.line + 1; line <= last; line++) depths[line - 1] = (depths[line - 1] ?? 0) + 1;
-		for (const branch of block.branches ?? []) depths[branch.line - 1] = (depths[branch.line - 1] ?? 1) - 1;
+		const struct = block.kind === "struct";
+		const first = (block.openingBrace?.line ?? block.start.line) + 1;
+		const closesAfterField = struct && block.openingBrace && !lines[block.end.line - 1]?.trimStart().startsWith("}");
+		const last = block.closed && !closesAfterField ? block.end.line - 1 : block.end.line;
+		for (const info of layouts.slice(first - 1, last)) {
+			info.depth++;
+			if (struct) info.structField = true;
+		}
+		for (const branch of block.branches ?? []) layouts[branch.line - 1]!.depth--;
 	}
-	return depths;
+	return layouts;
 }
 
 /** The lines of raw text, kept as they are: a raw block's but its first, and its last unless it starts with `.end` or `}`. */
@@ -177,8 +184,8 @@ function fieldsOf(words: string[], starts: number[], code: string, isHead: (word
 		const start = starts[index];
 		return start === undefined ? undefined : code.slice(start);
 	};
-	// `}` and what follows it, its whitespace kept: `} .else {`.
-	if (first.startsWith("}")) return { opcode: "}", operand: code.slice((starts[0] as number) + 1) || undefined };
+	// A leading brace and what follows it, its whitespace kept: `} .else {`.
+	if (first.startsWith("}") || first.startsWith("{")) return { opcode: first[0], operand: code.slice((starts[0] as number) + 1) || undefined };
 	if (!isLabel()) return { opcode: first, operand: after(1) };
 	if (second === undefined) return { label: first };
 	return { label: first, opcode: second, operand: after(2) };
@@ -195,18 +202,21 @@ function fieldsOf(words: string[], starts: number[], code: string, isHead: (word
 }
 
 /** The line's text for its fields. */
-function layout(fields: Fields, depth: number, options: FormatOptions): string {
+function layout(fields: Fields, depth: number, options: FormatOptions, indentStructField: boolean): string {
 	const { tabSize } = options;
 	const stop = (column: number) => (options.insertSpaces ? column : Math.ceil(column / tabSize) * tabSize);
 	const indent = depth * tabSize;
-	const opcodeColumn = stop(options.opcodeColumn) + indent;
-	const operandColumn = stop(options.operandColumn) + indent;
+	const fieldColumn = indentStructField ? stop(options.opcodeColumn) + indent : 0;
+	const columnOffset = indentStructField ? fieldColumn : indent;
+	const opcodeColumn = stop(options.opcodeColumn) + columnOffset;
+	const operandColumn = stop(options.operandColumn) + columnOffset;
 	const commentColumn = stop(options.commentColumn);
 
-	let text = fields.label ?? "";
+	let text = fields.label === undefined ? "" : padTo("", fieldColumn, options) + fields.label;
 	if (fields.opcode !== undefined) {
 		text = padTo(text, opcodeColumn, options) + fields.opcode;
-		if (fields.operand !== undefined) text = fields.opcode === "}" ? text + fields.operand : padTo(text, operandColumn, options) + fields.operand;
+		if (fields.operand !== undefined)
+			text = fields.opcode === "}" || fields.opcode === "{" ? text + fields.operand : padTo(text, operandColumn, options) + fields.operand;
 	}
 	if (fields.comment !== undefined) text = padTo(text, commentColumn, options) + fields.comment;
 	return text;

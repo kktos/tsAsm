@@ -126,6 +126,31 @@ nop
 `);
 	});
 
+	it("indents struct fields below the header and aligns their size directives", () => {
+		const source = `.struct Sprite
+lda .word
+x: .byte
+.res 2
+.end
+start: lda #0`;
+		const formatted = `        .struct Sprite
+            lda     .word
+            x:      .byte
+                    .res    2
+        .end
+start:  lda     #0`;
+		expect(format(source)).toBe(formatted);
+		expect(format(formatted)).toBe(formatted);
+		expect(format(source, { indentBlocks: false })).toBe(
+			"        .struct Sprite\nlda     .word\nx:      .byte\n        .res    2\n        .end\nstart:  lda     #0",
+		);
+	});
+
+	it("indents a braced struct nested in another block using tabs", () => {
+		const source = ".if 1 {\n.struct Point {\nx .byte\ny .word\n}\n}";
+		expect(format(source, { insertSpaces: false })).toBe("\t\t.if\t\t1 {\n\t\t\t.struct\tPoint {\n\t\t\t\tx\t\t.byte\n\t\t\t\ty\t\t.word\n\t\t\t}\n\t\t}");
+	});
+
 	it("indents a block in braces, its } and } .else { at its depth", () => {
 		expect(
 			format(`

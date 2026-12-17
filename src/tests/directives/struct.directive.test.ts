@@ -376,8 +376,8 @@ p = $90
 			[`${SPRITE}\np = "ab" as Sprite`, `An instance of Sprite is an address: "ab" isn't one.`],
 			[`${SPRITE}\np = as Sprite`, "Missing the address before 'as'."],
 			[`${SPRITE}\n* = $1000 as Sprite`, "The PC is an address, not an instance of a struct: '* =' takes no 'as'."],
-			["x = 1\n    lda #.size(x)", ".SIZE() takes a struct, or an instance of one: 'X' is neither."],
-			["    lda #.size(5)", ".SIZE() takes a struct, or an instance of one: .size(Sprite), .size(player)."],
+			["x = 1\n    lda #.size(x)", ".SIZE() takes a struct, a struct instance, or an enum name. 'X' does not name one."],
+			["    lda #.size(5)", ".SIZE() takes a struct, a struct instance, or an enum name."],
 			["    lda #.size(nope)", "Undefined symbol 'NOPE'."],
 		])("%s", (source, message) => {
 			expect(() => bytesOf(source)).toThrow(message);
