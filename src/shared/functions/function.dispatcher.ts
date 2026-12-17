@@ -158,7 +158,7 @@ export class FunctionDispatcher {
 			maxArgs: 1,
 			nameArgs: 1,
 			parameters: ["structOrEnum"],
-			description: "The byte size of a struct or instance, or the number of declared members in an enum.",
+			description: "The byte size of a struct, instance or struct array, or the number of declared members in an enum.",
 		});
 		this.register("TYPE", {
 			handler: typeFunction,

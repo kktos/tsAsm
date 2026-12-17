@@ -450,7 +450,7 @@ enemy = $0300 as Sprite ; no bytes: a Sprite at $0300
     .res .size(Sprite) * 4
 ```
 
-- **A field** is a name, as written, then its size: `.byte` / `.db` (1), `.word` / `.dw` (2), `.long` / `.dl` (4), or `.res` / `.ds` / `.fill <count>`. The colon is optional, as a label's. A field without a name is padding: `.res 2` alone moves the next offsets. A named `.byte`, `.word` or `.long` field (including aliases) can take one default expression, as in `x .byte 10`. A named `.res`, `.ds` or `.fill` field takes a default after its count, as in `name .res 8, "NPC"`. A string or array supplies the leading bytes, and any remaining bytes take the instance filler. A numeric default, as in `flags .res 4, $FF`, repeats that byte across the field. Default expressions must be known where the struct is defined. The declaration emits no bytes, and padding fields take no default. Other directives, fields without a size and duplicate names are errors. A `.res` count is known where the struct is: a symbol defined after it is an error. A field can't be a struct yet: `.res .size(Point)` reserves its bytes.
+- **A field** is a name, as written, then its size: `.byte` / `.db` (1), `.word` / `.dw` (2), `.long` / `.dl` (4), or `.res` / `.ds` / `.fill <count>`. The colon is optional, as a label's. A field without a name is padding: `.res 2` alone moves the next offsets. A named `.byte`, `.word` or `.long` field (including aliases) can take one default expression, as in `x .byte 10`. A named `.res`, `.ds` or `.fill` field takes a default after its count, as in `name .res 8, "NPC"`. A string or array supplies the leading bytes, and any remaining bytes take the instance filler. A numeric default, as in `flags .res 4, $FF`, repeats that byte across the field. Default expressions must be known where the struct is defined. The declaration emits no bytes, and padding fields take no default. Other directives, fields without a size and duplicate names are errors. A `.res` count is known where the struct is: a symbol defined after it is an error. A field can embed a type with `.res Point` or `.res Point[4]` (see [Nested structs](#nested-structs)).
 - **The struct** is a constant of its scope, an object of its fields' offsets: `Sprite.tile` is 2, `.has(Sprite, "tile")` is 1, the symbol file writes it as an object. The names are as written: `Sprite.TILE` is `'TILE' is not a field of struct Sprite: its fields are x, y, tile, name.` `.size(Sprite)` is its size, 12: a field can be named `size`.
 - **An instance** is a symbol whose value is an address and which has a struct: `player.tile` is its address and the field's offset, `.size(player)` its struct's size. Elsewhere it's the address, as any symbol.
     - `.res Sprite` reserves the struct's size, writes field defaults, and makes the label on its line an instance. Fields without defaults and padding use the fill byte (`.res Sprite, $FF`), which is zero by default.
@@ -459,7 +459,58 @@ enemy = $0300 as Sprite ; no bytes: a Sprite at $0300
     - A macro parameter whose argument is an instance is one: `clear p`, with `sta spr.x` in the body.
     - In a relocatable segment, `player.tile` is relocatable too: the label's offset plus the field's.
 
-Later: arrays of structs (`sprites[2].tile`), nested structs (`player.pos.x`), and `.union`.
+### Arrays of structs
+
+```as
+sprites: .res Sprite[4], $FF
+enemies = $0300 as Sprite[4]
+
+    lda sprites[2].tile
+    ldy #.size(enemies[2])
+```
+
+- The length is a non-negative whole number known at the declaration. `.res`, `.ds` and `.fill` reserve contiguous elements, applying the struct’s defaults to each element and filling the remaining bytes with the optional fill byte (zero by default). Explicit field initializers require a single struct.
+- `as Sprite[4]` types an existing address without emitting bytes. It also works with `.equ` and `.let`.
+- Subscripts are zero-based whole numbers. An out-of-bounds index is an error. `sprites` is the base address, `sprites[2]` is the third element’s address, and `sprites[2].tile` adds the field’s offset. In a relocatable segment those addresses remain relocatable.
+- `.size(sprites)` gives the total byte size (48 above), and `.size(sprites[2])` gives one element’s byte size (12).
+
+### Nested structs
+
+```as
+.struct Point
+    x .word 10
+    y .word 20
+.end
+
+.struct Player
+    flags .byte
+    pos   .res Point
+    trail .res Point[4]
+.end
+
+hero: .res Player, $FF
+
+    lda hero.pos.x
+    ldy #Player.pos.y
+    lda hero.trail[2].x
+```
+
+- `.res Point`, `.ds Point` and `.fill Point` embed a previously defined struct. Use `Point[4]` to embed an array. Fields are stored consecutively with no automatic padding.
+- `hero.pos` is the embedded struct's address and `Player.pos` is its byte offset. Field paths such as `hero.pos.y` and `Player.trail[2].x` add each field and element offset to that base. `.size(hero.pos)` gives the embedded struct's size, and `.size(hero.trail)` gives the entire array's size.
+- Reserving an enclosing struct applies the embedded types' defaults to all named fields and array elements. Padding, including unnamed reservations, and any remaining bytes take the enclosing instance's fill byte. Embedded declarations take their defaults from their types.
+
+An embedded struct can take explicit values in a nested initializer:
+
+```as
+hero: .res Player {
+    flags: 1,
+    pos: { x: 30 },
+}, $FF
+```
+
+Here `pos.x` is 30 and `pos.y` keeps its default of 20. Each level uses the same comma and trailing-comma rules. An empty block keeps all the embedded defaults. The fill byte belongs after the outer closing brace and applies throughout the instance. Embedded arrays use their element defaults.
+
+Later: per-element initializers for struct arrays, and `.union`.
 
 ## Conditional assembly
 
@@ -925,8 +976,8 @@ A call is the dot, the name and the `(` glued: `.len("AB")`. `.len ("AB")` and `
       <td>The address of the label with that name</td>
     </tr>
     <tr>
-      <td><code>.size(&lt;struct, instance, or enum&gt;)</code></td>
-      <td>The byte size of a <a href="#structs">struct</a> or instance (<code>.size(Sprite)</code>, <code>.size(player)</code>), or the number of declared <a href="#enums">enum</a> members (<code>.size(Color)</code>).</td>
+      <td><code>.size(&lt;struct, instance, struct array, or enum&gt;)</code></td>
+      <td>The byte size of a <a href="#structs">struct</a> instance, or array (<code>.size(Sprite)</code>, <code>.size(player)</code>, <code>.size(sprites)</code>), or the number of declared <a href="#enums">enum</a> members (<code>.size(Color)</code>).</td>
     </tr>
     <tr>
       <td><code>.has(&lt;object&gt;, &lt;key&gt;)</code></td>

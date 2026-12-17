@@ -1,4 +1,4 @@
-import { StructType } from "../../assembler/struct-type.class";
+import { StructArrayType, StructType } from "../../assembler/struct-type.class";
 import type { PASymbolTable } from "../../assembler/symbol.class";
 import { AsmError } from "../../utils/error.utils";
 import type { Token } from "../lexer/lexer.class";
@@ -18,7 +18,7 @@ export function sizeFunction(
 	allowForwardRef?: boolean,
 ) {
 	const arg = stack.pop();
-	if (arg instanceof StructType) {
+	if (arg instanceof StructType || arg instanceof StructArrayType) {
 		stack.push(StructType.sizeOf(arg));
 		return;
 	}

@@ -1,12 +1,12 @@
 import { notRelocatable, RelocValue } from "../assembler/reloc-value.class";
-import { type StructField, StructType } from "../assembler/struct-type.class";
+import { StructArrayLengthError, StructArrayType, type StructField, type StructLayout, StructType } from "../assembler/struct-type.class";
 import type { SymbolValue } from "../assembler/symbol.class";
 import type { Endianness } from "../cpu/cpuhandler.interface";
 import type { ScalarToken, Token } from "../shared/lexer/lexer.class";
 import { AsmError } from "../utils/error.utils";
 import { getHex } from "../utils/hex.util";
 import { assertFitsInBytes } from "../utils/number.utils";
-import { findTopLevelComma, tokenText } from "../utils/token.utils";
+import { findTopLevelComma, nestingDelta, tokenText } from "../utils/token.utils";
 import { elementBytes, fieldByteSequence, relocatableElement } from "./data-element";
 import type { DirectiveContext, DirectiveRuntime, IDirective } from "./directive.interface";
 
@@ -34,6 +34,7 @@ export class FillDirective implements IDirective {
 			try {
 				byteCount = this.count(directive, countTokens, context).count;
 			} catch (e) {
+				if (e instanceof StructArrayLengthError) throw e;
 				// Error evaluating in pass one, but we must continue. Assume 0 size.
 				this.runtime.warn(`Could not evaluate the .FILL count: ${e instanceof Error ? e.message : e}`);
 				return;
@@ -56,16 +57,19 @@ export class FillDirective implements IDirective {
 		const fillerValue = fillerTokens ? this.runtime.evaluator.evaluateAsNumber(fillerTokens, context) : 0;
 		assertFitsInBytes(fillerValue, 1, `.${directive.value} value:`);
 
+		if (values && struct instanceof StructArrayType)
+			throw AsmError.at("Struct arrays take field defaults and a filler byte. Initializers require a single struct.", values.brace);
 		if (values && !struct)
 			throw AsmError.at(`Values in { } are a struct's fields: .${directive.value} ${tokensText(countTokens)} reserves no struct.`, values.brace);
 
+		if (count === null) return;
+		const byteValue = fillerValue & 0xff;
+		const bytes = Array.from({ length: count }, () => byteValue);
+		const addr = context.PC.value;
+		if (struct instanceof StructType && values) this.writeFields(bytes, struct, values.tokens, 0, { ...context, addr });
+		else if (struct && count > 0) this.writeDefaults(bytes, struct, 0, addr);
+
 		if (count > 0) {
-			// Ensure filler value is a single byte
-			const byteValue = fillerValue & 0xff;
-			const bytes = Array.from({ length: count }, () => byteValue);
-			// Emitting moves the PC past the bytes: list them where they start.
-			const addr = context.PC.value;
-			if (struct) this.writeFields(bytes, struct, values?.tokens ?? [], { ...context, addr });
 			context.emitbytes(bytes);
 
 			this.runtime.lister.directiveWithBytes({
@@ -82,9 +86,9 @@ export class FillDirective implements IDirective {
 	 * The byte count: a number, or a struct, its size, making the label on the line an instance of it (`player: .res Sprite`).
 	 * Null in pass 1 when it's defined later.
 	 */
-	private count(directive: ScalarToken, countTokens: Token[], context: DirectiveContext): { count: number; struct?: StructType } {
-		const value = this.runtime.evaluator.evaluate(countTokens, context);
-		if (!(value instanceof StructType)) return { count: this.runtime.evaluator.asNumber(notRelocatable(value)) };
+	private count(directive: ScalarToken, countTokens: Token[], context: DirectiveContext): { count: number | null; struct?: StructLayout } {
+		const value = this.runtime.evaluator.evaluate(countTokens, { ...context, allowStructArray: true });
+		if (!(value instanceof StructType || value instanceof StructArrayType)) return { count: this.runtime.evaluator.asNumber(notRelocatable(value)) };
 		const label = this.runtime.lineLabel(directive);
 		if (label) this.runtime.symbolTable.setStruct(label, value);
 		return { count: StructType.sizeOf(value), struct: value };
@@ -93,7 +97,7 @@ export class FillDirective implements IDirective {
 	/**
 	 * Writes explicit values and defaults at their field offsets. The filler covers padding and any remaining bytes.
 	 */
-	private writeFields(bytes: number[], struct: StructType, tokens: Token[], context: DirectiveContext & { addr: number }) {
+	private writeFields(bytes: number[], struct: StructType, tokens: Token[], elementOffset: number, context: DirectiveContext & { addr: number }) {
 		const given = new Set<string>();
 		for (const { nameToken, name, valueTokens } of fieldValues(tokens)) {
 			let field: StructField;
@@ -106,27 +110,53 @@ export class FillDirective implements IDirective {
 			given.add(name);
 
 			const at = valueTokens[0] as Token;
+			const offset = elementOffset + field.offset;
+			if (field.kind === "struct") {
+				if (field.layout instanceof StructArrayType) throw AsmError.at(`Struct array field '${name}' takes its type's defaults.`, nameToken);
+				if (at.type !== "LBRACE") throw AsmError.at(`Nested struct field '${name}' needs its values in { }.`, at);
+				this.writeFields(bytes, field.layout, nestedFields(valueTokens), offset, context);
+				continue;
+			}
+			const brace = valueTokens.find((token) => token.type === "LBRACE");
+			if (brace) throw AsmError.at("Unexpected '{' in the fields' values.", brace);
 			let fieldBytes: number[];
 			try {
 				const value = this.runtime.evaluator.evaluate(valueTokens, context);
-				fieldBytes = this.fieldBytes(struct, field, value, at, context.addr + field.offset);
+				fieldBytes = this.fieldBytes(struct, field, value, at, context.addr + offset);
 			} catch (e) {
 				// A value that doesn't fit, or isn't a number: located at it, not at the statement.
 				throw e instanceof AsmError || !(e instanceof Error) ? e : AsmError.at(e.message, at);
 			}
 			fieldBytes.forEach((byte, index) => {
-				bytes[field.offset + index] = byte;
+				bytes[offset + index] = byte;
 			});
 		}
-		for (const field of StructType.fieldsOf(struct)) {
-			const { defaultValue, offset } = field;
-			if (!defaultValue || given.has(field.name)) continue;
+		this.writeDefaults(bytes, struct, elementOffset, context.addr, given);
+	}
+
+	private writeDefaults(bytes: number[], layout: StructLayout, elementOffset: number, addr: number, given?: ReadonlySet<string>) {
+		if (StructType.sizeOf(layout) === 0) return;
+		if (layout instanceof StructArrayType) {
+			const stride = StructType.sizeOf(layout.element);
+			for (let index = 0; index < layout.length; index++) this.writeDefaults(bytes, layout.element, elementOffset + index * stride, addr);
+			return;
+		}
+
+		for (const field of StructType.fieldsOf(layout)) {
+			if (given?.has(field.name)) continue;
+			const offset = elementOffset + field.offset;
+			if (field.kind === "struct") {
+				this.writeDefaults(bytes, field.layout, offset, addr);
+				continue;
+			}
+			const { defaultValue } = field;
+			if (!defaultValue) continue;
 			if ("fill" in defaultValue) {
 				bytes.fill(defaultValue.fill, offset, offset + field.size);
 				continue;
 			}
 			const fieldBytes =
-				"bytes" in defaultValue ? defaultValue.bytes : this.fieldBytes(struct, field, defaultValue.value, defaultValue.at, context.addr + offset);
+				"bytes" in defaultValue ? defaultValue.bytes : this.fieldBytes(layout, field, defaultValue.value, defaultValue.at, addr + offset);
 			fieldBytes.forEach((byte, index) => {
 				bytes[offset + index] = byte;
 			});
@@ -134,7 +164,7 @@ export class FillDirective implements IDirective {
 	}
 
 	/** The bytes of `value` in `field`, written at `addr`: a relocatable address in a number field gets its fixup. */
-	private fieldBytes(struct: StructType, field: StructField, value: SymbolValue, at: Token, addr: number): number[] {
+	private fieldBytes(struct: StructType, field: Exclude<StructField, { kind: "struct" }>, value: SymbolValue, at: Token, addr: number): number[] {
 		const description = `Field '${field.name}' of ${StructType.nameOf(struct)}:`;
 		const endianness = this.getEndianness();
 
@@ -174,15 +204,16 @@ export class FillDirective implements IDirective {
 
 		const valueTokens: Token[] = [];
 		let close: Token;
+		let depth = 1;
 		while (true) {
 			const token = parser.peek();
 			if (!token || token.type === "EOF") throw AsmError.at("Missing '}' after the struct's field values.", brace);
 			parser.advance();
-			if (token.type === "RBRACE") {
+			if (token.type === "LBRACE") depth++;
+			if (token.type === "RBRACE" && --depth === 0) {
 				close = token;
 				break;
 			}
-			if (token.type === "LBRACE") throw AsmError.at("Unexpected '{' in the fields' values.", token);
 			valueTokens.push(token);
 		}
 
@@ -199,23 +230,44 @@ export class FillDirective implements IDirective {
 }
 
 /** The fields' values in `{ }`, `name: value` separated by commas with an optional trailing comma. */
-function fieldValues(tokens: Token[]): { nameToken: Token; name: string; valueTokens: Token[] }[] {
-	const entries: { nameToken: Token; name: string; valueTokens: Token[] }[] = [];
-	let rest = tokens;
-	while (rest.length) {
-		const comma = findTopLevelComma(rest);
-		const entry = comma === -1 ? rest : rest.slice(0, comma);
-		const nameToken = entry[0];
-		if (!nameToken) throw AsmError.at("Missing a field's value before ','.", rest[0] as Token);
+function* fieldValues(tokens: Token[]) {
+	let start = 0;
+	let braceDepth = 0;
+	let bracketDepth = 0;
+	for (let index = 0; index <= tokens.length; index++) {
+		const token = tokens[index];
+		if (token) {
+			if (token.type === "LBRACE") braceDepth++;
+			if (token.type === "RBRACE") braceDepth--;
+			if (braceDepth === 0) bracketDepth += nestingDelta(token);
+			if (token.type !== "COMMA" || braceDepth !== 0 || bracketDepth > 0) continue;
+		} else if (start === index) {
+			break;
+		}
+
+		const nameToken = tokens[start] as Token;
+		if (start === index) throw AsmError.at("Missing a field's value before ','.", nameToken);
 		if (nameToken.type !== "LABEL") throw AsmError.at(`Expected a field's name and a colon, as 'x: 10', at '${tokenText(nameToken)}'.`, nameToken);
 		const name = (nameToken.raw as string | undefined) ?? (nameToken.value as string);
-		const valueTokens = entry.slice(1);
+		const valueTokens = tokens.slice(start + 1, index);
 		if (valueTokens.length === 0) throw AsmError.at(`Missing the value of field '${name}'.`, nameToken);
-		entries.push({ nameToken, name, valueTokens });
-		if (comma === -1) break;
-		rest = rest.slice(comma + 1);
+		yield { nameToken, name, valueTokens };
+		start = index + 1;
 	}
-	return entries;
+}
+
+/** Read the nested initializer's braces as one field value. */
+function nestedFields(tokens: Token[]): Token[] {
+	let depth = 0;
+	for (const [index, token] of tokens.entries()) {
+		if (token.type === "LBRACE") depth++;
+		if (token.type === "RBRACE" && --depth === 0) {
+			const extra = tokens[index + 1];
+			if (extra) throw AsmError.at(`Unexpected '${tokenText(extra)}' after the nested field's values.`, extra);
+			return tokens.slice(1, index);
+		}
+	}
+	throw AsmError.at("Missing '}' after the nested field's values.", tokens[0] as Token);
 }
 
 /** The tokens as written, for a message. */

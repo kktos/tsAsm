@@ -61,7 +61,7 @@ export class AssignDirective implements IDirective {
 	private readValue(label: string, tokens: Token[], context: DirectiveContext) {
 		const typed = readStructType(tokens, this.assembler.expressionEvaluator, context, this.assembler.parser.peek());
 		if (label === "*" && typed.struct)
-			throw AsmError.at("The PC is an address, not an instance of a struct: '* =' takes no 'as'.", tokens[tokens.length - 2] as Token);
+			throw AsmError.at("The PC is an address, not an instance of a struct: '* =' takes no 'as'.", tokens[typed.valueTokens.length] as Token);
 		return typed;
 	}
 

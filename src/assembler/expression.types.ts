@@ -60,6 +60,8 @@ export interface EvaluationContext {
 	PC: ValueHolder;
 	macroArgs?: Map<string, Token[]>;
 	allowForwardRef?: boolean;
+	/** In a reservation count, a subscript on a struct type declares an array layout. */
+	allowStructArray?: boolean;
 	currentLabel?: string | null;
 }
 

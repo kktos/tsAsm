@@ -120,13 +120,25 @@ export function scanBlocks(source: string): Block[] {
 		}
 	};
 	/** Skips the tokens up to the `}` matching one just read, and gives the position after it. */
-	const skipBraces = (): Position | undefined => {
+	const skipBraces = (initializerStart?: Position): Position | undefined => {
 		let depth = 1;
+		const initializers = initializerStart ? [initializerStart] : undefined;
+		const recordInitializer = (start: Position, end?: Position) => {
+			if (!end || start.line !== end.line) blocks.push({ kind: "initializer", start, end: end ?? endOfFile(), closed: end !== undefined });
+		};
 		while (i < tokens.length) {
 			const token = tokens[i++] as Token;
-			if (token.type === "{") depth++;
-			else if (token.type === "}" && --depth === 0) return { line: token.line, column: token.endColumn };
+			if (token.type === "{") {
+				depth++;
+				initializers?.push({ line: token.line, column: token.column });
+			} else if (token.type === "}") {
+				const end = { line: token.line, column: token.endColumn };
+				const start = initializers?.pop();
+				if (start) recordInitializer(start, end);
+				if (--depth === 0) return end;
+			}
 		}
+		for (const start of initializers ?? []) recordInitializer(start);
 	};
 	/** Skips the lines up to one starting with `.end`, and gives the position after it: a raw block's end. */
 	const skipToEndLine = (): Position | undefined => {
@@ -234,12 +246,7 @@ export function scanBlocks(source: string): Block[] {
 			case "DS":
 			case "FILL": {
 				if (!braced) return false;
-				const end = skipBraces();
-				if (!end || end.line !== start.line) {
-					const initializer = block("initializer");
-					initializer.end = end ?? endOfFile();
-					initializer.closed = end !== undefined;
-				}
+				skipBraces(start);
 				return true;
 			}
 			case "DEFINE":

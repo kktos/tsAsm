@@ -23,7 +23,7 @@ import { isGlued, nestingDelta, tokenText } from "../utils/token.utils";
 import { type EvaluationContext, type EvaluatorHost, PRECEDENCE } from "./expression.types";
 import { DEFAULT_OPTIONS } from "./options";
 import { type ByteShift, notRelocatable, RelocValue, relocatableArgumentMessage, relocatableByte } from "./reloc-value.class";
-import { StructType } from "./struct-type.class";
+import { StructArrayLengthError, StructArrayType, type StructLayout, StructType } from "./struct-type.class";
 import { UserFunction } from "./user-function.class";
 
 const UNARY_TEST_OPERATORS = new Set([")", "]"]);
@@ -44,6 +44,20 @@ const isCall = (token: Token | undefined): token is FunctionToken => token?.type
 const opensCall = (name: Token, next: Token | undefined) =>
 	next?.type === "OPERATOR" && next.value === "(" && next.line === name.line && next.column === name.column + String(name.raw ?? name.value).length;
 
+/** Keeps a typed address through postfix expressions. Other operations see the underlying address. */
+class StructAddress {
+	constructor(
+		readonly value: SymbolValue | null,
+		readonly layout: StructLayout,
+	) {}
+
+	static unwrap(value: SymbolValue | null): SymbolValue | null;
+	static unwrap(value: SymbolValue | null | undefined): SymbolValue | null | undefined;
+	static unwrap(value: SymbolValue | null | undefined) {
+		return value instanceof StructAddress ? value.value : value;
+	}
+}
+
 export class ExpressionEvaluator {
 	public readonly functionDispatcher: FunctionDispatcher;
 	/** The user functions being called, each with how many of its calls are running: see `callFunction`. */
@@ -63,6 +77,10 @@ export class ExpressionEvaluator {
 	 * Shunting-Yard algorithm for precedence and RPN evaluation.
 	 */
 	public evaluate(tokens: Token[], context: EvaluationContext): SymbolValue {
+		return StructAddress.unwrap(this.evaluateExpression(tokens, context)) as SymbolValue;
+	}
+
+	private evaluateExpression(tokens: Token[], context: EvaluationContext): SymbolValue {
 		if (tokens.length === 0) throw new Error("Missing expression.");
 
 		const rpnTokens = this.infixToRPN(tokens, context);
@@ -166,6 +184,7 @@ export class ExpressionEvaluator {
 				break;
 
 			case "]": {
+				if (lastToken?.type === "OPERATOR" && lastToken.value === "[") throw AsmError.at("Missing array subscript.", token);
 				// Closing bracket for array access
 				let foundParen = false;
 				while (operatorStack.length > 0) {
@@ -554,16 +573,6 @@ export class ExpressionEvaluator {
 					const next = rpnTokens[index + 1];
 					const acceptsEnum = next?.type === "FUNCTION" && next.argCount === 1 && this.functionDispatcher.takesCollectionArgument(next.value);
 					const value = this.inArgumentScope(token.argumentScope, context, (scoped) => this.resolveValue(token, scoped, acceptsEnum));
-					// `player.tile`, player an instance of a struct: its address and the field's offset.
-					const struct =
-						next?.type === "PROPERTY_ACCESS"
-							? this.inArgumentScope(token.argumentScope, context, (scoped) => this.structOf(token, scoped))
-							: undefined;
-					if (next && struct) {
-						stack.push(this.fieldAddress(token, value, struct, next));
-						index++;
-						break;
-					}
 					stack.push(value);
 					break;
 				}
@@ -574,7 +583,13 @@ export class ExpressionEvaluator {
 					nameArgumentScope = argTokens?.[0]?.argumentScope ?? token.argumentScope;
 					if (!argTokens) stack.push(token.value);
 					else if (argTokens.length === 1 && argTokens[0]?.type === "IDENTIFIER") stack.push(argTokens[0].value);
-					else stack.push(this.evaluate(argTokens, { ...context, macroArgs: undefined }));
+					else {
+						const caller = { ...context, macroArgs: undefined };
+						const fn = rpnTokens[index + 1];
+						stack.push(
+							fn?.type === "FUNCTION" && fn.value === "SIZE" ? this.evaluateExpression(argTokens, caller) : this.evaluate(argTokens, caller),
+						);
+					}
 					break;
 				}
 
@@ -590,6 +605,11 @@ export class ExpressionEvaluator {
 					break;
 
 				case "FUNCTION": {
+					const first = stack.length - (token.argCount ?? 0);
+					for (let i = first; i < stack.length; i++) {
+						const arg = stack[i];
+						if (arg instanceof StructAddress) stack[i] = token.value.toUpperCase() === "SIZE" ? arg.layout : arg.value;
+					}
 					this.inArgumentScope(nameArgumentScope ?? token.argumentScope, context, (scoped) => this.callSystemFunction(token, stack, scoped));
 					nameArgumentScope = undefined;
 					break;
@@ -597,13 +617,17 @@ export class ExpressionEvaluator {
 
 				case "USER_FUNCTION": {
 					const argCount = token.argCount ?? 0;
-					const args = stack.splice(stack.length - argCount, argCount);
+					const args = stack.splice(stack.length - argCount, argCount).map((arg) => StructAddress.unwrap(arg));
 					stack.push(this.inArgumentScope(token.argumentScope, context, (scoped) => this.callFunction(token, args, scoped)));
 					break;
 				}
 
 				case "PROPERTY_ACCESS": {
 					const obj = stack.pop() as Record<string, SymbolValue>;
+					if (obj instanceof StructAddress || obj instanceof StructType) {
+						stack.push(this.structField(obj, token));
+						break;
+					}
 					// Pass 1: an object defined later isn't known yet, nor its field
 					if (obj === null && context.allowForwardRef) {
 						stack.push(null);
@@ -615,11 +639,6 @@ export class ExpressionEvaluator {
 						break;
 					}
 					if (typeof obj !== "object" || obj === null) throw new Error("Invalid property access on a non-object value.");
-					if (obj instanceof StructType) {
-						stack.push(this.fieldOffset(obj, token));
-						break;
-					}
-
 					const property = token.value;
 					if (property && property in obj) {
 						stack.push(fieldValue(obj[property]));
@@ -631,9 +650,13 @@ export class ExpressionEvaluator {
 
 				case "OPERATOR": {
 					const right = stack.pop();
-					if (this.handleUnaryOperator(token as OperatorToken, right, stack)) break;
-					if (this.handleArrayAccessOperator(token as OperatorToken, right, stack, context)) break;
-					this.handleBinaryOperator(token as OperatorToken, right, stack);
+					const operand = StructAddress.unwrap(right);
+					if (this.handleUnaryOperator(token as OperatorToken, operand, stack)) break;
+					if (token.value === "ARRAY_ACCESS") {
+						this.handleArrayAccessOperator(token as OperatorToken, operand, stack, context, index === rpnTokens.length - 1);
+						break;
+					}
+					this.handleBinaryOperator(token as OperatorToken, operand, stack);
 					break;
 				}
 			}
@@ -769,33 +792,47 @@ export class ExpressionEvaluator {
 		right: SymbolValue | undefined | null,
 		stack: (SymbolValue | null)[],
 		context: EvaluationContext,
-	): boolean {
-		if (token.value === "ARRAY_ACCESS") {
-			const { allowForwardRef } = context;
-			const arrIdx = right;
-			const array = stack.pop() as SymbolValue[] | null;
-
-			// Pass 1: an array or an index defined later isn't known yet, nor the element. What is known is still checked.
-			if (allowForwardRef && (array === null || arrIdx === null)) {
-				if (arrIdx !== null && typeof arrIdx !== "number") throw AsmError.at("Array index must be a number.", token);
-				if (array !== null && !Array.isArray(array)) throw AsmError.at("Attempted to index a non-array value.", token);
-				stack.push(null);
-				return true;
-			}
-
-			if (typeof arrIdx !== "number") throw AsmError.at("Array index must be a number.", token);
-			if (!Array.isArray(array)) throw AsmError.at("Attempted to index a non-array value.", token);
-
-			if (arrIdx < 0 || arrIdx >= array.length) throw AsmError.at(`Array index ${arrIdx} out of bounds for array of length ${array.length}.`, token);
-
-			stack.push(this.elementValue(array[arrIdx] as SymbolValue, context));
-			return true;
+		isFinalOperator: boolean,
+	): void {
+		const { allowForwardRef } = context;
+		const arrIdx = right;
+		const base = stack.pop();
+		if (base instanceof StructType && context.allowStructArray && isFinalOperator) {
+			if (typeof arrIdx !== "number") throw new StructArrayLengthError("Struct array length must be a number known at the declaration.", token);
+			stack.push(new StructArrayType(base, arrIdx, token));
+			return;
 		}
-		return false;
+		if (base instanceof StructAddress && base.layout instanceof StructArrayType) {
+			const { element, length } = base.layout;
+			if (arrIdx === null && allowForwardRef) {
+				stack.push(new StructAddress(null, element));
+				return;
+			}
+			if (typeof arrIdx !== "number" || !Number.isSafeInteger(arrIdx)) throw AsmError.at("Struct array index must be a whole number.", token);
+			if (arrIdx < 0 || arrIdx >= length) throw AsmError.at(`Struct array index ${arrIdx} out of bounds for array of length ${length}.`, token);
+			stack.push(new StructAddress(this.offsetAddress(base.value, arrIdx * StructType.sizeOf(element), token), element));
+			return;
+		}
+		const array = StructAddress.unwrap(base) as SymbolValue[] | null;
+
+		// Pass 1: an array or an index defined later isn't known yet, nor the element. What is known is still checked.
+		if (allowForwardRef && (array === null || arrIdx === null)) {
+			if (arrIdx !== null && typeof arrIdx !== "number") throw AsmError.at("Array index must be a number.", token);
+			if (array !== null && !Array.isArray(array)) throw AsmError.at("Attempted to index a non-array value.", token);
+			stack.push(null);
+			return;
+		}
+
+		if (typeof arrIdx !== "number") throw AsmError.at("Array index must be a number.", token);
+		if (!Array.isArray(array)) throw AsmError.at("Attempted to index a non-array value.", token);
+
+		if (arrIdx < 0 || arrIdx >= array.length) throw AsmError.at(`Array index ${arrIdx} out of bounds for array of length ${array.length}.`, token);
+
+		stack.push(this.elementValue(array[arrIdx] as SymbolValue, context));
 	}
 
 	private handleBinaryOperator(token: OperatorToken, rightOperand: SymbolValue | undefined | null, stack: (SymbolValue | null)[]): void {
-		let left = stack.pop();
+		let left = StructAddress.unwrap(stack.pop());
 		let right = rightOperand;
 		if (left === undefined || right === undefined) throw AsmError.at(`Binary operator '${token.value}' requires two operands.`, token);
 
@@ -1058,32 +1095,26 @@ export class ExpressionEvaluator {
 		return this.symbolTable.lookupSymbol(name);
 	}
 
-	/** The struct the symbol `token` names is an instance of, if any: a macro parameter's when its argument is a symbol. */
-	private structOf(token: Token, context: EvaluationContext): StructType | undefined {
-		if (token.type !== "IDENTIFIER" && token.type !== "LABEL") return undefined;
-		const argTokens = context.macroArgs?.get(token.value);
-		if (!argTokens) return this.symbolTable.structOf(token.value);
-		const [arg] = argTokens;
-		if (argTokens.length !== 1 || arg?.type !== "IDENTIFIER") return undefined;
-		return this.inArgumentScope(arg.argumentScope, context, () => this.symbolTable.structOf(arg.value));
-	}
-
-	/** The offset of the field `access` reads in `struct`, located at the field. */
-	private fieldOffset(struct: StructType, access: Token): number {
+	/** Read a field relative to the instance's address, or relative to zero when starting from a type. */
+	private structField(base: StructAddress | StructType, access: Token): SymbolValue | null {
+		const layout = base instanceof StructType ? base : base.layout;
+		if (layout instanceof StructArrayType) throw AsmError.at("Select a struct array element before accessing a field.", access);
+		let field: ReturnType<typeof StructType.fieldOf>;
 		try {
-			return StructType.offsetOf(struct, access.value as string);
+			field = StructType.fieldOf(layout, access.value as string);
 		} catch (e) {
 			throw AsmError.at((e as Error).message, access);
 		}
+		const value = this.offsetAddress(base instanceof StructType ? 0 : base.value, field.offset, access);
+		return field.kind === "struct" ? new StructAddress(value, field.layout) : value;
 	}
 
-	/** The address of a field of `instance`, the symbol `token`: its address, not known yet in pass 1 (null), and the field's offset. */
-	private fieldAddress(token: Token, instance: SymbolValue | null, struct: StructType, access: Token): SymbolValue | null {
-		const offset = this.fieldOffset(struct, access);
-		if (instance === null) return null;
-		if (typeof instance === "number") return instance + offset;
-		if (instance instanceof RelocValue && instance.byteShift === undefined) return new RelocValue(instance.segment, instance.offset + offset, undefined);
-		throw AsmError.at(`'${token.raw ?? token.value}' is a ${StructType.nameOf(struct)}, but ${instance} isn't an address.`, token);
+	/** Offset an instance address without losing its relocation. */
+	private offsetAddress(address: SymbolValue | null, offset: number, at: Token): SymbolValue | null {
+		if (address === null) return null;
+		if (typeof address === "number") return address + offset;
+		if (address instanceof RelocValue && address.byteShift === undefined) return new RelocValue(address.segment, address.offset + offset);
+		throw AsmError.at(`A struct instance needs an address: ${address} isn't one.`, at);
 	}
 
 	/** An address in the current segment: relocatable in a relocatable segment. */
@@ -1112,7 +1143,7 @@ export class ExpressionEvaluator {
 					const [arg] = macroArgTokens;
 					if (acceptsEnum && macroArgTokens.length === 1 && arg?.type === "IDENTIFIER")
 						return this.inArgumentScope(arg.argumentScope, callerContext, (scoped) => this.resolveValue(arg, scoped, true));
-					return this.evaluate(macroArgTokens, callerContext);
+					return this.evaluateExpression(macroArgTokens, callerContext);
 				}
 
 				const value = this.lookupVariable(token.value, token);
@@ -1125,6 +1156,8 @@ export class ExpressionEvaluator {
 				// We need to evaluate it recursively. This handles .EQU with token arrays.
 				if (Array.isArray(value) && value[0]?.type) return this.evaluate(value as Token[], context);
 
+				const layout = this.symbolTable.structOf(token.value);
+				if (layout) return new StructAddress(value ?? null, layout);
 				if (value !== undefined) return value;
 
 				if (acceptsEnum && token.type === "IDENTIFIER") {

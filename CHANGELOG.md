@@ -1,5 +1,9 @@
 # tsAsm — changelog
 
+## 2.6.0
+
+- **#274** (TODO 4.7) — Struct instances had to be declared one at a time, and fields could only reserve raw bytes for another struct. _Added fixed-length struct arrays, embedded structs and arrays, and nested field initializers. Array indices are zero-based and bounds-checked. Omitted fields keep their defaults._
+
 ## 2.5.0
 
 - Extended `.size()` to count declared enum members. For example, `.size(Color)` counts each member, including members that share a value, and returns `0` for an empty enum.

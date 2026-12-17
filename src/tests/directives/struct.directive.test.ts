@@ -203,7 +203,6 @@ ${SPRITE}
 			[".struct S\n    a .res 2, [256]\n.end", "Field 'a' of S: 256 doesn't fit in a byte"],
 			[".struct S\n    a .res -1\n.end", ".res count: -1 isn't a whole number of bytes (0 or more)."],
 			[".struct S\n    a .res N\n.end\nN = 2", "Undefined symbol 'N'."],
-			[".struct P\n    a .byte\n.end\n.struct S\n    p .res P\n.end", "A field can't be a struct yet: write .res .size(P) to reserve its bytes."],
 			[".struct S\n    a .byte\n.end\n.struct S\n    a .byte\n.end", "Symbol 'S' redefined."],
 		])("%s", (source, message) => {
 			expect(() => bytesOf(source)).toThrow(message);
@@ -452,6 +451,270 @@ p = $90
     lda p.a
 `;
 			expect(() => bytesOf(source)).toThrow("Invalid property access on a non-object value.");
+		});
+	});
+
+	describe("nested structs", () => {
+		it("keeps nested offsets and sizes through struct and array fields", () => {
+			expect(
+				bytesOf(`
+.struct Point
+    x .byte
+    y .word
+.end
+.struct Player
+    flags .byte
+    pos .res Point
+    trail .ds Point[2]
+.end
+hero = $0300 as Player
+    lda hero.pos.y
+    lda hero.trail[1].y
+    .byte Player.pos, Player.pos.y, Player.trail[1].y
+    .byte .size(hero.pos), .size(hero.trail), .size(hero.trail[1]), .size(Player)
+`),
+			).toEqual([0xad, 2, 3, 0xad, 8, 3, 1, 2, 8, 3, 6, 3, 10]);
+		});
+
+		it("applies defaults at each depth and fills padding", () => {
+			expect(
+				bytesOf(`
+.struct Point
+    x .byte 7
+    y .res 2, [8]
+.end
+.struct Player
+    flags .byte
+    pos .res Point
+    trail .fill Point[2]
+    .res Point
+.end
+.struct State
+    player .res Player
+.end
+game: .res State, $ff
+    .byte State.player.trail[1].y
+`),
+			).toEqual([255, 7, 8, 255, 7, 8, 255, 7, 8, 255, 255, 255, 255, 8]);
+		});
+
+		it("records relocations in nested defaults and field addresses", () => {
+			const assembler = new Assembler(new Cpu6502Handler(), new MockFileHandler(), { logger: new Logger({ sink: new MemorySink(), enabled: false }) });
+			const segments = assembler.assemble(`
+.segment CODE { reloc: true }
+.segment CODE
+    nop
+target: nop
+.struct Inner
+    ptr .word target
+.end
+.struct Outer
+    flag .byte
+    members .res Inner[2]
+.end
+record: .res Outer
+    .word record.members[1].ptr
+`);
+			expect(segments[0]).toMatchObject({
+				data: [0xea, 0xea, 0, 1, 0, 1, 0, 5, 0],
+				relocs: [
+					{ offset: 3, size: 2, segment: "CODE", targetOffset: 1 },
+					{ offset: 5, size: 2, segment: "CODE", targetOffset: 1 },
+					{ offset: 7, size: 2, segment: "CODE", targetOffset: 5 },
+				],
+			});
+		});
+
+		it("checks the bounds of an embedded array", () => {
+			expect(() =>
+				bytesOf(`${SPRITE}
+.struct Party
+    sprites .res Sprite[2]
+.end
+team: .res Party
+    lda team.sprites[2].x
+`),
+			).toThrow("Struct array index 2 out of bounds");
+		});
+
+		it("rejects initializers on nested fields", () => {
+			expect(() =>
+				bytesOf(`${SPRITE}
+.struct Party
+    sprite .res Sprite
+.end
+team: .res Party { sprite: 1 }
+`),
+			).toThrow(/Nested struct field/);
+		});
+	});
+
+	describe("nested initializers", () => {
+		const types = `
+.struct Point
+    x .byte 10
+    y .byte 20
+    tag .res 3, "OK"
+      .res 1
+.end
+.struct Player
+    flags .byte 1
+    pos .res Point
+    home .res Point
+.end
+.struct Game
+    active .byte
+    hero .res Player
+    trailer .byte
+.end
+`;
+
+		it.each(["res", "ds", "fill"])("writes partial and empty nested initializers with .%s", (directive) => {
+			expect(
+				bytesOf(`${types}
+.if 1 {
+    state: .${directive} Game {
+        active: 3,
+        hero: {
+            pos: {
+                x: .min(30, 40),
+                tag: [65, 66],
+            },
+            home: {},
+        },
+        trailer: 4,
+    }, $fe
+}
+`),
+			).toEqual([3, 1, 30, 20, 65, 66, 0xfe, 0xfe, 10, 20, 79, 75, 0xfe, 0xfe, 4]);
+		});
+
+		it("records fixups at nested offsets and skips overridden defaults", () => {
+			const assembler = new Assembler(new Cpu6502Handler(), new MockFileHandler(), { logger: new Logger({ sink: new MemorySink(), enabled: false }) });
+			const segments = assembler.assemble(`
+.segment CODE { reloc: true }
+.segment CODE
+    nop
+target: nop
+.struct Inner
+    ptr .word target
+    next .word target
+.end
+.struct Outer
+    flags .byte
+    inner .res Inner
+.end
+outerData: .res Outer { inner: { ptr: later } }
+later: nop
+`);
+			expect(segments[0]).toMatchObject({
+				data: [0xea, 0xea, 0, 7, 0, 1, 0, 0xea],
+				relocs: [
+					{ offset: 3, size: 2, segment: "CODE", targetOffset: 7 },
+					{ offset: 5, size: 2, segment: "CODE", targetOffset: 1 },
+				],
+			});
+		});
+
+		it.each([
+			["hero: { pos: { x: 1, x: 2 } }", "Field 'x' is given twice."],
+			["hero: { pos: { z: 1 } }", "'z' is not a field of struct Point"],
+			["hero: { pos: { x: 1 } y: 2 }", "Unexpected 'y' after the nested field's values."],
+			["hero: { pos: { x: 1 }", "Missing '}' after the struct's field values."],
+		])("rejects malformed or invalid nested values (%s)", (values, message) => {
+			expect(() => bytesOf(`${types}\nstate: .res Game { ${values} }`)).toThrow(message);
+		});
+	});
+
+	describe("arrays of structs", () => {
+		it("reserves each element, repeats defaults and resolves forward element references", () => {
+			expect(
+				bytesOf(`
+.struct S
+    x .byte 7
+    y .word
+.end
+    lda sprites[1].y
+sprites: .res S[1 + 1], $ff
+    .byte .size(sprites), .size(sprites[1]), <sprites[1]
+`),
+			).toEqual([0xad, 7, 0x10, 7, 255, 255, 7, 255, 255, 6, 3, 6]);
+		});
+
+		it("types fixed and relocatable addresses, including macro arguments", () => {
+			const assembler = new Assembler(new Cpu6502Handler(), new MockFileHandler(), { logger: new Logger({ sink: new MemorySink(), enabled: false }) });
+			const segments = assembler.assemble(`
+.segment CODE { reloc: true }
+.segment CODE
+.struct S
+    x .byte
+    ptr .word
+.end
+target = $80 as S[2]
+other .equ $0300 as S[2]
+.let third = $0400 as S[2]
+.macro read items
+    lda items[1].ptr
+.end
+    read target
+    lda other[1].ptr
+    lda third[1].ptr
+sprites: .ds S[2]
+    .word sprites[1].ptr
+`);
+			expect(segments[0]).toMatchObject({
+				data: [0xa5, 0x84, 0xad, 4, 3, 0xad, 4, 4, 0, 0, 0, 0, 0, 0, 12, 0],
+				relocs: [{ offset: 14, size: 2, segment: "CODE", targetOffset: 12 }],
+			});
+		});
+
+		it("records a relocation for each element's default", () => {
+			const assembler = new Assembler(new Cpu6502Handler(), new MockFileHandler(), { logger: new Logger({ sink: new MemorySink(), enabled: false }) });
+			const segments = assembler.assemble(`
+.segment CODE { reloc: true }
+.segment CODE
+    nop
+target: nop
+.struct S
+    ptr .word target
+    pad .res 1
+.end
+sprites: .fill S[2], $fe
+`);
+			expect(segments[0]).toMatchObject({
+				data: [0xea, 0xea, 1, 0, 0xfe, 1, 0, 0xfe],
+				relocs: [
+					{ offset: 2, size: 2, segment: "CODE", targetOffset: 1 },
+					{ offset: 5, size: 2, segment: "CODE", targetOffset: 1 },
+				],
+			});
+		});
+
+		it("allows an empty array and preserves element types passed to a macro", () => {
+			expect(
+				bytesOf(`${SPRITE}
+empty: .fill Sprite[0]
+items = $80 as Sprite[2]
+.macro read item
+    lda item.tile
+    .byte .size(item)
+.end
+    read items[1]
+    .byte .size(empty)
+`),
+			).toEqual([0xa5, 0x8e, 12, 0]);
+		});
+
+		it.each(["-1", "3 / 2", '"A"', "later"])("rejects an invalid array length %s", (length) => {
+			expect(() => bytesOf(`${SPRITE}\np: .res Sprite[${length}]\nlater = 2`)).toThrow(/Struct array length/);
+		});
+
+		it("rejects field initializers on an array", () => {
+			expect(() => bytesOf(`${SPRITE}\np: .res Sprite[2] { x: 1 }`)).toThrow("Initializers require a single struct.");
+		});
+
+		it.each(["-1", "2", "3 / 2", '"A"'])("rejects an invalid array index %s", (index) => {
+			expect(() => bytesOf(`${SPRITE}\np: .res Sprite[2]\n    lda p[${index}].tile`)).toThrow(/Struct array index/);
 		});
 	});
 
