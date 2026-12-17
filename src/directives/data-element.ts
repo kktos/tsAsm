@@ -1,4 +1,5 @@
 import type { ExpressionEvaluator } from "../assembler/expression";
+import type { EvaluationContext } from "../assembler/expression.types";
 import { notRelocatable, RelocValue } from "../assembler/reloc-value.class";
 import type { SymbolValue } from "../assembler/symbol.class";
 import type { Endianness } from "../cpu/cpuhandler.interface";
@@ -6,16 +7,22 @@ import type { Linker } from "../linker/linker.class";
 import type { Token } from "../shared/lexer/lexer.class";
 import { AsmError } from "../utils/error.utils";
 import { assertFitsInBytes } from "../utils/number.utils";
-import { stringToBytes } from "../utils/string.utils";
 
 /** The leading bytes of a `.res` field, supplied by a string or an array. */
-export function fieldByteSequence(evaluator: ExpressionEvaluator, value: SymbolValue, size: number, description: string, at: Token): number[] {
+export function fieldByteSequence(
+	evaluator: ExpressionEvaluator,
+	value: SymbolValue,
+	size: number,
+	description: string,
+	at: Token,
+	context: EvaluationContext,
+): number[] {
 	let bytes: number[];
 	if (typeof value === "string") {
-		bytes = stringToBytes(value, description);
+		bytes = evaluator.stringBytes(value, description, context, at);
 	} else if (Array.isArray(value)) {
 		bytes = value.map((element) => {
-			const byte = evaluator.asNumber(notRelocatable(element)) as number;
+			const byte = evaluator.asNumber(notRelocatable(element), context, at) as number;
 			assertFitsInBytes(byte, 1, description);
 			return byte;
 		});

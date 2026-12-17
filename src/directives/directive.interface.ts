@@ -1,6 +1,6 @@
 import type { ExpressionEvaluator } from "../assembler/expression";
 import type { EvaluationContext } from "../assembler/expression.types";
-import type { OptionName, OptionValue } from "../assembler/options";
+import type { LocalOptions, OptionName, OptionValue } from "../assembler/options";
 import type { Parser } from "../assembler/parser.class";
 import type { FileHandler } from "../assembler/polyasm.types";
 import type { PASymbolTable } from "../assembler/symbol.class";
@@ -46,6 +46,7 @@ export interface DirectiveRuntime {
 	macroHandler: MacroHandler;
 	/** The value of an `.option` in effect. */
 	option: (name: OptionName) => OptionValue;
+	localOptions: () => LocalOptions;
 	/** The label defined on the line of `directive`, before it (`player: .res Sprite`): none for a local or anonymous label. */
 	lineLabel: (directive: Token) => string | undefined;
 	/** Reports a warning, located like an error: at `position`, else at the current statement. */

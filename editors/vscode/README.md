@@ -16,7 +16,8 @@ The language of the [tsAsm](https://github.com/kktos/tsAsm) assembler, for `.asm
 - **Rename** (F2): a symbol, at its definition and its references, in every file of its project.
 - **Folding** by blocks: `.macro`, `.proc`, each branch of an `.if`, `{ }`, a routine under its label, comments and `; region` … `; endregion`.
 - **Formatting** (Format Document, `editor.formatOnSave`): labels, mnemonics, operands and comments in their columns, a block's body indented, with tabs or spaces and the columns a project's `.editorconfig` sets.
-- **Outline and breadcrumbs** (Cmd+Shift+O): a file's macros, procs, functions, namespaces and enums, with their symbols nested under them. Local labels appear under their global label, and `.segment` selections appear as markers. **Cmd+T** finds a symbol in the workspace.
+- **Structs and unions:** syntax colouring and formatting cover embedded structs, struct arrays, and nested or per-element initializers. Project analysis resolves field paths such as `sprites[1].trail[0].x` for diagnostics, listings, and address hints.
+- **Outline and breadcrumbs** (Cmd+Shift+O): a file's macros, procs, functions, namespaces, enums, structs and unions. Inline unions appear under their enclosing struct. Local labels appear under their global label, and `.segment` selections appear as markers. **Cmd+T** finds a symbol in the workspace.
 
 Another extension can be mapped to the language in the settings: `"files.associations": { "*.s": "tsasm" }`. A pattern there wins over the extensions: `"*.asm": "tsasm"` would make the linker scripts sources too.
 

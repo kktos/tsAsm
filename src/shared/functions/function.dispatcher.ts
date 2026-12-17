@@ -2,6 +2,7 @@ import type { EvaluatorHost } from "../../assembler/expression.types";
 import { RelocValue, relocatableArgumentMessage } from "../../assembler/reloc-value.class";
 import type { PASymbolTable, SymbolValue } from "../../assembler/symbol.class";
 import { AsmError } from "../../utils/error.utils";
+import { charCode } from "../../utils/number.utils";
 import type { Token } from "../lexer/lexer.class";
 import { arrayFunction } from "./array.function";
 import { bankbyteFunction } from "./bankbyte.function";
@@ -149,8 +150,8 @@ export class FunctionDispatcher {
 			minArgs: 2,
 			maxArgs: 2,
 			functionArg: 1,
-			parameters: ["array", "function"],
-			description: "A new array, of the function's value for each element.",
+			parameters: ["arrayOrString", "function"],
+			description: "A new array with one function result per array element or string code point.",
 		});
 		this.register("SIZE", {
 			handler: sizeFunction,
@@ -233,6 +234,7 @@ export class FunctionDispatcher {
 		allowForwardRef = false,
 		call?: FunctionCaller,
 		resolveElement?: (value: SymbolValue) => SymbolValue,
+		convertCharacter = charCode,
 	): void {
 		const funcDef = this.functions.get(name.toUpperCase());
 		if (!funcDef) throw AsmError.at(`Unknown function '${name}'.`, token);
@@ -264,6 +266,6 @@ export class FunctionDispatcher {
 			}
 		}
 
-		funcDef.handler(stack, token, symbolTable, argCount, resolver, allowForwardRef, call);
+		funcDef.handler(stack, token, symbolTable, argCount, resolver, allowForwardRef, call, convertCharacter);
 	}
 }

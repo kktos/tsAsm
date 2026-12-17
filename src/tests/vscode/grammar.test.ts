@@ -185,6 +185,7 @@ describe("VS Code grammar", () => {
 		[".segment BOOT { start: $0800, end: $08FF }", "BOOT", "entity.name.type.segment.tsasm"],
 		[".segment BOOT { start: $0800, end: $08FF }", "start", "variable.other.property.tsasm"],
 		['.option local.prefix "@"', "local.prefix", "variable.other.property.tsasm"],
+		[".option charmap coutChar", "charmap", "variable.other.property.tsasm"],
 		[".cpu 65C02", "65C02", "constant.language.cpu.tsasm"],
 		// a statement after a brace
 		[".if X { nop }", "nop", "keyword.other.mnemonic.tsasm"],

@@ -4,10 +4,19 @@ import type { Token } from "../lexer/lexer.class";
 import type { EvaluationStack, FunctionHandler } from "./types";
 
 /** `.PAD(value, width [, fill])`: right-aligned in `width` columns, or left-aligned when `width` is negative. Never truncates. */
-export const padFunction: FunctionHandler = (stack: EvaluationStack, token: Token, _symbolTable, argCount): void => {
+export const padFunction: FunctionHandler = (
+	stack: EvaluationStack,
+	token: Token,
+	_symbolTable,
+	argCount,
+	_resolver,
+	_allowForwardRef,
+	_call,
+	convertCharacter = charCode,
+): void => {
 	const fillArg = argCount === 3 ? stack.pop() : " ";
 	// The width is a number: a one-character string is its character code. The value and the fill stay text.
-	const widthArg = charCode(stack.pop());
+	const widthArg = convertCharacter(stack.pop());
 	const valueArg = stack.pop();
 
 	if (typeof valueArg !== "string" && typeof valueArg !== "number") throw AsmError.at("First argument to .PAD() must be a string or a number.", token);

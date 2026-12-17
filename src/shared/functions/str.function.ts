@@ -7,9 +7,18 @@ import type { EvaluationStack, FunctionHandler } from "./types";
  * `.STR(value [, radix])`: a number written in `radix` (10 by default, 2 to 36, its digits over 9 in upper case), or
  * a string as is.
  */
-export const strFunction: FunctionHandler = (stack: EvaluationStack, token: Token, _symbolTable, argCount): void => {
+export const strFunction: FunctionHandler = (
+	stack: EvaluationStack,
+	token: Token,
+	_symbolTable,
+	argCount,
+	_resolver,
+	_allowForwardRef,
+	_call,
+	convertCharacter = charCode,
+): void => {
 	// The radix is a number: a one-character string is its character code. The value stays text.
-	const radixArg = argCount === 2 ? charCode(stack.pop()) : undefined;
+	const radixArg = argCount === 2 ? convertCharacter(stack.pop()) : undefined;
 	const valueArg = stack.pop();
 
 	if (typeof valueArg !== "number" && typeof valueArg !== "string")

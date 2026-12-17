@@ -114,6 +114,36 @@ describe("VS Code outline", () => {
 		]);
 		expect(foldingRanges(source, scanBlocks(source), [])).toEqual([{ start: 1, end: 3 }]);
 	});
+
+	it("shows named unions and nests inline unions under their structs without duplicating type definitions", () => {
+		const source = [
+			"start: nop",
+			"    nop",
+			".union Value",
+			"    word .word",
+			".end",
+			".struct Packet {",
+			"    .union {",
+			"        lo .byte",
+			"        raw .res Value",
+			"    }",
+			"}",
+		].join("\n");
+		const blocks = scanBlocks(source);
+		const nodes = buildOutline(blocks, indexOf(source).definitions("/p/main.asm"));
+		expect(nodes.map(({ kind, name }) => [kind, name])).toEqual([
+			["label", "start"],
+			["union", "Value"],
+			["struct", "Packet"],
+		]);
+		expect(nodes[2]?.children.map(({ kind, name }) => [kind, name])).toEqual([["union", ".union"]]);
+		expect(foldingRanges(source, blocks, [1])).toEqual([
+			{ start: 1, end: 2 },
+			{ start: 3, end: 4 },
+			{ start: 6, end: 10 },
+			{ start: 7, end: 9 },
+		]);
+	});
 });
 
 describe("VS Code workspace symbols", () => {

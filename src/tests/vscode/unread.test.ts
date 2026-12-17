@@ -93,6 +93,27 @@ p: .res Point {
 		expect(runs(indexOf(main))).toEqual([]);
 	});
 
+	it("keeps union declarations, members and per-element initializer lines visible", () => {
+		const main = `
+.union Value
+    word .word
+    lo .byte
+.end
+.struct Packet {
+    .union {
+        value .res Value
+        raw .res 2
+    }
+}
+items: .res Packet[2] {
+    { value: { word: $1234 } },
+    { raw: [1, 2] },
+}, $FF
+    lda items[0].value.lo
+`;
+		expect(runs(indexOf(main))).toEqual([]);
+	});
+
 	it("covers a run's whole lines, and follows the edits since the assembly", () => {
 		const index = indexOf();
 		expect(commonRuns([index.unreadIn("/p/main.asm")])[0]).toEqual({ start: 6, end: 9, endColumn: 5 });

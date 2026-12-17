@@ -4,8 +4,17 @@ import { charCode } from "../../utils/number.utils";
 import type { Token } from "../lexer/lexer.class";
 import type { EvaluationStack, FunctionHandler } from "./types";
 
-export const hibyteFunction: FunctionHandler = (stack: EvaluationStack, token: Token): void => {
-	const arg = charCode(stack.pop());
+export const hibyteFunction: FunctionHandler = (
+	stack: EvaluationStack,
+	token: Token,
+	_symbolTable,
+	_argCount,
+	_resolver,
+	_allowForwardRef,
+	_call,
+	convertCharacter = charCode,
+): void => {
+	const arg = convertCharacter(stack.pop());
 
 	// this is probably a label not yet resolved (pass 1)
 	if (arg === null) {

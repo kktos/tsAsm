@@ -1,6 +1,7 @@
 import { isOptionName, type OptionValue, optionValueError } from "../assembler/options";
 import type { Assembler } from "../assembler/polyasm";
 import type { ScalarToken } from "../shared/lexer/lexer.class";
+import { AsmError } from "../utils/error.utils";
 import type { DirectiveContext, IDirective } from "./directive.interface";
 
 export class OptionDirective implements IDirective {
@@ -34,6 +35,14 @@ export class OptionDirective implements IDirective {
 			.toLowerCase();
 
 		if (argTokens.length === nameLength) throw new Error("Invalid .OPTION syntax. Expected: .OPTION <name> <value>");
+
+		if (optionName === "charmap") {
+			const name = argTokens[nameLength] as ScalarToken;
+			if (argTokens.length !== nameLength + 1 || name.type !== "IDENTIFIER") throw AsmError.at(".OPTION CHARMAP expects a function name or NONE.", name);
+			const { fn, token } = this.assembler.expressionEvaluator.resolveCharmap(name, context);
+			this.assembler.setCharmap(fn, token);
+			return;
+		}
 
 		if (!isOptionName(optionName)) {
 			if (this.assembler.pass === 1) this.assembler.warn(`Unknown option '${optionName}'.`);

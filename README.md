@@ -65,6 +65,7 @@ An unknown option, a wrong value or an option given twice is an error.
 
 ```as
 COUT = $FDED
+.function coutChar(c) = c | $80
 
 	ldx #0
 loop:
@@ -77,7 +78,7 @@ done:
 	rts
 
 message:
-	.cstr "HELLO"
+	.db ... .map("HELLO", coutChar), $00
 ```
 
 `project.yaml`:

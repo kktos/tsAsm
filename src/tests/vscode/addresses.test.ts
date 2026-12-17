@@ -36,6 +36,25 @@ count = 4
 		expect(hints(indexOf(main), main)).toEqual(["2: $1000 (A label's address.)", "3: $1000 (A9 01)", "4: $1002 (02 03)", "6: $1004 (EA)"]);
 	});
 
+	it("shows emitted bytes for initialized arrays and instructions using embedded fields", () => {
+		const main = [
+			".struct Point",
+			"    x .byte 1",
+			"    y .byte 2",
+			".end",
+			".struct Sprite",
+			"    pos .res Point",
+			"    trail .res Point[2]",
+			".end",
+			"sprites: .res Sprite[2] {",
+			"    { pos: { x: 3 }, trail: { {}, { y: 4 } } },",
+			"    {},",
+			"}",
+			"    lda sprites[1].trail[1].y",
+		].join("\n");
+		expect(hints(indexOf(main), main)).toEqual(["9: $1000 (03 02 01 02 01 04 01 02 01 02 01 02)", "13: $100C (AD 0B 10)"]);
+	});
+
 	it("gives a macro body's line its first address and its runs, a call the first address of what it assembled", () => {
 		const main = `
 .macro clear

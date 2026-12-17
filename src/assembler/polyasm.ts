@@ -80,6 +80,7 @@ export class Assembler {
 	private readonly initialOptions: Record<OptionName, OptionValue>;
 	/** The `.option` values in effect. */
 	private currentOptions: Record<OptionName, OptionValue>;
+	private charmap: UserFunction | undefined;
 	private hasAssembled = false;
 	/** Where pass 1 started: pass 2 starts with the same current segment and PC. */
 	private passStart: { segment: Segment | undefined; PC: number } = { segment: undefined, PC: DEFAULT_PC };
@@ -173,6 +174,8 @@ export class Assembler {
 			findAnonymousLabel: (distance) => this.namelessLabels.find(distance)?.address ?? null,
 			isMacroDefined: (name) => this.macroHandler.isDefined(name),
 			functionRecursion: () => this.currentOptions["function.recursion"] as number,
+			charmap: () => this.charmap,
+			useFunctionOptions: (fn) => this.useFunctionOptions(fn),
 			runFunction: (fn) => this.runFunction(fn),
 			referenceSymbol: (token, symbolName) => this.reportReference(token, () => this.symbolTable.describe(symbolName)),
 			referenceAnonymousLabel: (token, distance) =>
@@ -211,6 +214,7 @@ export class Assembler {
 			linker: this.linker,
 			macroHandler: this.macroHandler,
 			option: (name) => this.currentOptions[name],
+			localOptions: () => this.localOptions(),
 			warn: (message, position) => this.warn(message, position),
 			currentStatement: () => this.statementToken,
 			lineLabel: (directive) => (this.lastGlobalLabel && this.lastGlobalLabelLine === directive.line ? this.lastGlobalLabel : undefined),
@@ -318,15 +322,35 @@ export class Assembler {
 		this.emitter.emit(`option:${name}`, value);
 	}
 
+	public setCharmap(fn: UserFunction | undefined, name: ScalarToken): void {
+		this.charmap = fn;
+		this.lister.directive("option charmap", name);
+	}
+
+	private localOptions(): LocalOptions {
+		return { ...this.currentOptions, charmap: this.charmap };
+	}
+
+	private useFunctionOptions(fn: UserFunction): () => void {
+		if (fn.isBlock) return this.useLocalOptions(fn.options);
+		const previous = this.charmap;
+		this.charmap = fn.options.charmap;
+		return () => {
+			this.charmap = previous;
+		};
+	}
+
 	/**
 	 * Sets the local options to `options`, by default the ones the assembler was given, until the function it returns
 	 * puts back the ones in effect: for an included file or a macro body, see `LOCAL_OPTIONS`.
 	 */
 	public useLocalOptions(options: LocalOptions = this.initialOptions): () => void {
-		const previous = LOCAL_OPTIONS.map((name) => [name, this.currentOptions[name]] as const);
+		const previous = this.localOptions();
+		this.charmap = options.charmap;
 		for (const name of LOCAL_OPTIONS) this.applyOption(name, options[name]);
 		return () => {
-			for (const [name, value] of previous) this.applyOption(name, value);
+			this.charmap = previous.charmap;
+			for (const name of LOCAL_OPTIONS) this.applyOption(name, previous[name]);
 		};
 	}
 
@@ -392,6 +416,7 @@ export class Assembler {
 
 	/** Each pass starts with the options the assembler was given: the passes read the `.option`s in the same order. */
 	private resetOptions() {
+		this.charmap = undefined;
 		for (const [name, value] of Object.entries(this.initialOptions)) this.applyOption(name as OptionName, value);
 	}
 
@@ -992,7 +1017,6 @@ export class Assembler {
 		const depth = parser.tokenStreamStack.length;
 		const caller = { statement: this.statementToken, label: this.lastGlobalLabel, labelLine: this.lastGlobalLabelLine };
 		const functionCall: FunctionCall = { name: fn.name };
-		const restoreOptions = this.useLocalOptions(fn.options);
 		const unmute = this.lister.mute();
 		this.lastGlobalLabel = null;
 		parser.pushTokenStream({ newTokens: [...fn.body], macroArgs: fn.macroArgs, functionCall });
@@ -1020,7 +1044,6 @@ export class Assembler {
 			// An error leaves the body's streams: the caller's is back.
 			while (parser.tokenStreamStack.length > depth) parser.popTokenStream(false);
 			unmute();
-			restoreOptions();
 			this.statementToken = caller.statement;
 			this.lastGlobalLabel = caller.label;
 			this.lastGlobalLabelLine = caller.labelLine;

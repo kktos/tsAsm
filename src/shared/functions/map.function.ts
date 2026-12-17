@@ -3,12 +3,12 @@ import { AsmError } from "../../utils/error.utils";
 import type { Token } from "../lexer/lexer.class";
 import { type EvaluationStack, FunctionRef, type FunctionHandler } from "./types";
 
-/** `.map(array, function)`: a new array, of the function's value for each element. */
+/** `.map(arrayOrString, function)`: a new array with one result per element or code point. */
 export const mapFunction: FunctionHandler = (stack: EvaluationStack, token: Token, _symbolTable, _argCount, _resolver, _allowForwardRef, call): void => {
 	const fn = stack.pop();
-	const array = stack.pop();
+	const input = stack.pop();
 
-	if (!Array.isArray(array)) throw AsmError.at("First argument to .MAP() must be an array.", token);
+	if (!Array.isArray(input) && typeof input !== "string") throw AsmError.at("First argument to .MAP() must be an array or a string.", token);
 	if (!(fn instanceof FunctionRef) || !call)
 		throw AsmError.at("Second argument to .MAP() must be a function, by its name: .map(list, f) or .map(list, .lobyte).", token);
 
@@ -20,5 +20,6 @@ export const mapFunction: FunctionHandler = (stack: EvaluationStack, token: Toke
 		);
 
 	// Pass 1: an element not known yet stays so (null), as in an array literal, and the array keeps its length.
-	stack.push(array.map((element) => call(fn, [element]) as SymbolValue));
+	const elements = typeof input === "string" ? [...input] : input;
+	stack.push(elements.map((element) => call(fn, [element]) as SymbolValue));
 };

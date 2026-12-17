@@ -32,5 +32,6 @@ describe("VS Code language", () => {
 
 	it("lists the .option names, with their values", () => {
 		expect(LANGUAGE.options.find(({ name }) => name === "listing.case")?.values).toContain("upper");
+		expect(LANGUAGE.options.find(({ name }) => name === "charmap")?.values).toContain("none");
 	});
 });

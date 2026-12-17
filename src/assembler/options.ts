@@ -1,4 +1,6 @@
-/** The `.option` names, with their default. `AssemblerOptions.options` (a project file's `input.options`) changes the defaults. */
+import type { UserFunction } from "./user-function.class";
+
+/** The options with configurable defaults in `AssemblerOptions.options` (a project file's `input.options`). */
 export const DEFAULT_OPTIONS = {
 	/** Starts a local label: `:loop`. */
 	"local.prefix": ":",
@@ -37,7 +39,7 @@ export type Options = Partial<Record<OptionName, OptionValue>>;
  * included file's stay after it.
  */
 export const LOCAL_OPTIONS = ["repeat.start", "for.start"] as const satisfies OptionName[];
-export type LocalOptions = Record<(typeof LOCAL_OPTIONS)[number], OptionValue>;
+export type LocalOptions = Record<(typeof LOCAL_OPTIONS)[number], OptionValue> & { charmap?: UserFunction };
 
 /** The chars a local label prefix or an anonymous label marker can be. */
 const LABEL_CHARS = [":", "@", "!", "?", "_", "~"];

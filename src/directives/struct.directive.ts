@@ -167,14 +167,14 @@ export class StructDirective implements IDirective {
 					assertFitsInBytes(value, 1, description);
 					return { fill: value & 0xff };
 				}
-				return { bytes: fieldByteSequence(evaluator, value, size, description, at) };
+				return { bytes: fieldByteSequence(evaluator, value, size, description, at, context) };
 			}
 			if (value instanceof RelocValue) {
 				checkRelocatableElement(value, size, description, at);
 				if (value.byteShift === undefined) assertFitsInBytes(value.offset, size, description);
 				return { value, at };
 			}
-			const number = evaluator.asNumber(value) as number;
+			const number = evaluator.asNumber(value, context, at) as number;
 			assertFitsInBytes(number, size, description);
 			return { value: number, at };
 		} catch (e) {

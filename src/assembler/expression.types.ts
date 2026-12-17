@@ -84,6 +84,8 @@ export interface EvaluatorHost {
 	 * a block function can't be called.
 	 */
 	runFunction?(fn: UserFunction): SymbolValue;
+	useFunctionOptions?(fn: UserFunction): () => void;
+	charmap?(): UserFunction | undefined;
 	/** The `function.recursion` option: how deep a function can call itself. Without it, the option's default. */
 	functionRecursion?(): number;
 	/** `token` names `symbolName`, defined: for the assembler's `onSymbolReference`. */

@@ -4,7 +4,6 @@ import type { Endianness } from "../cpu/cpuhandler.interface";
 import type { ScalarToken, Token } from "../shared/lexer/lexer.class";
 import { AsmError } from "../utils/error.utils";
 import { assertFitsInBytes } from "../utils/number.utils";
-import { stringToBytes } from "../utils/string.utils";
 import { checkRelocatableElement, elementBytes, relocatableElement } from "./data-element";
 import type { DirectiveContext, DirectiveRuntime, IDirective } from "./directive.interface";
 import { readListElement } from "./list-element";
@@ -48,7 +47,8 @@ export class DataDirective implements IDirective {
 						break;
 					}
 					case "string": {
-						totalSize += stringToBytes(value, `.${directive.value} value:`).length * this.bytesPerElement;
+						totalSize +=
+							this.runtime.evaluator.stringBytes(value, `.${directive.value} value:`, context, tokens[0] as Token).length * this.bytesPerElement;
 						break;
 					}
 					case "number": {
@@ -81,7 +81,8 @@ export class DataDirective implements IDirective {
 				switch (typeof value) {
 					case "string": {
 						// One element per character: .dw "AB" is .dw "A", "B".
-						for (const code of stringToBytes(value, `.${directive.value} value:`)) outputBytes.push(...this.elementBytes(code));
+						for (const code of this.runtime.evaluator.stringBytes(value, `.${directive.value} value:`, context, tokens[0] as Token))
+							outputBytes.push(...this.elementBytes(code));
 						params.push(value);
 						hasText = true;
 						break;
