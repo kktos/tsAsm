@@ -172,6 +172,25 @@ describe("VS Code completion", () => {
 		expect(labels(complete(context("\t.cpu |")))).toEqual(LANGUAGE.cpus.map(({ name }) => name));
 	});
 
+	it("offers option literals with the source syntax each value requires", () => {
+		expect(complete(context("\t.option listing.case up|"))).toContainEqual({
+			label: "upper",
+			kind: "option",
+			insert: '"upper"',
+			start: 23,
+			end: 25,
+		});
+		expect(labels(complete(context("\t.option repeat.start |")), "option")).toEqual(["0", "1"]);
+	});
+
+	it("offers none and bare one-argument functions for charmap", () => {
+		const main = `${MAIN}.fn pair(a, b) = a + b\n`;
+		const items = complete(context("\t.OPTION CHARMAP |", main));
+		expect(labels(items)).toEqual(["none", "double"]);
+		expect(items.find(({ label }) => label === "double")).toMatchObject({ kind: "function", insert: "double" });
+		expect(labels(complete(context("\t.option charmap |", "")))).toEqual(["none"]);
+	});
+
 	it("gives nothing in a comment or a string", () => {
 		expect(complete(context("\tlda #0 ; ld|"))).toEqual([]);
 		expect(complete(context('\t.db "ld|'))).toEqual([]);

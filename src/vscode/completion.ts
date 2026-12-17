@@ -3,11 +3,12 @@
  *
  * * Completion: at a statement's start, the current CPU's mnemonics, the macros, the directives; in an operand, the
  *   symbols in scope (another namespace's as `gfx::sprite`), the local labels under the current global label, the
- *   system functions and variables; `.option`'s names, `.cpu`'s CPUs.
+ *   system functions and variables; `.option`'s names and values, `.cpu`'s CPUs.
  * * Signature help on a call: a macro's, a function's, a system function's parameters.
  * * From the text before the cursor and the last good assembly's index. Without the vscode module, so it can be tested.
  */
 
+import { isOptionName, optionValueChoices } from "../assembler/options";
 import { type Block, scanBlocks } from "../cli/format/blocks";
 import { blankComments } from "../cli/format/comments";
 import type { Cpu, Language, SystemFunction } from "./language";
@@ -174,6 +175,37 @@ export function complete(context: SourceContext): Completion[] {
 	const directive = words[0]?.startsWith(".") ? words[0].slice(1).toUpperCase() : undefined;
 	if (directive && CPU_DIRECTIVES.has(directive) && words.length === 1)
 		return language.cpus.map(({ name }) => ({ label: name, kind: "cpu", insert: name, ...at(typed) }));
+
+	const name = words[1]?.toLowerCase();
+	const valueHead = before
+		.slice(0, before.length - typed.length)
+		.trimEnd()
+		.split(/\s+/)
+		.at(-1)
+		?.toLowerCase();
+	if (directive === "OPTION" && words.length === 2 && valueHead === name) {
+		if (name === "charmap") {
+			const definitions = context.definitions.filter(
+				({ symbol, target }) =>
+					symbol.kind === "function" && symbol.parameters?.length === 1 && (target.file !== context.file || target.line < context.line),
+			);
+			const range = at(typed);
+			const functions = symbolsInScope({ ...context, definitions }, range, blocks)
+				.filter(({ kind, label }) => kind === "function" && label.toLowerCase() !== "none")
+				.map(({ label, detail }): Completion => ({ label, kind: "function", insert: label, detail, ...range }));
+			return [{ label: "none", kind: "option", insert: "none", ...range }, ...functions];
+		}
+		if (name && isOptionName(name) && /^\w*$/.test(typed)) {
+			const range = at(typed);
+			const choices = optionValueChoices(name).map((value): Completion => ({
+				label: String(value),
+				kind: "option",
+				insert: JSON.stringify(value),
+				...range,
+			}));
+			return [...choices, ...symbolsInScope(context, range, blocks)];
+		}
+	}
 
 	if (typed.startsWith(".")) return systemCompletions(language, at(typed), caseOf(typed.slice(1), []));
 	const definitions = enumeration

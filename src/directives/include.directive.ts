@@ -23,7 +23,6 @@ export class IncludeDirective implements IDirective {
 			const logConfigDepth = this.assembler.logger.getConfigDepth();
 
 			if (!this.assembler.streamManager.startNewStream(filename, true, this.runtime.includeSites(this.assembler.currentStatement ?? directive))) return;
-			// The file starts with the local options the assembler was given, and the includer's are back after it.
 			const restoreOptions = this.assembler.useLocalOptions();
 			this.assembler.parser.pushTokenStream({
 				newTokens: this.assembler.parser.lexer.getBufferedTokens(),
