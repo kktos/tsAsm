@@ -499,7 +499,18 @@ hero: .res Player, $FF
 - `hero.pos` is the embedded struct's address and `Player.pos` is its byte offset. Field paths such as `hero.pos.y` and `Player.trail[2].x` add each field and element offset to that base. `.size(hero.pos)` gives the embedded struct's size, and `.size(hero.trail)` gives the entire array's size.
 - Reserving an enclosing struct applies the embedded types' defaults to all named fields and array elements. Padding, including unnamed reservations, and any remaining bytes take the enclosing instance's fill byte. Embedded declarations take their defaults from their types.
 
-Later: explicit initializers for nested fields, and `.union`.
+An embedded struct can take explicit values in a nested initializer:
+
+```as
+hero: .res Player {
+    flags: 1,
+    pos: { x: 30 },
+}, $FF
+```
+
+Here `pos.x` is 30 and `pos.y` keeps its default of 20. Each level uses the same comma and trailing-comma rules. An empty block keeps all the embedded defaults. The fill byte belongs after the outer closing brace and applies throughout the instance. Embedded arrays use their element defaults.
+
+Later: per-element initializers for struct arrays, and `.union`.
 
 ## Conditional assembly
 

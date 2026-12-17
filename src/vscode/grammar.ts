@@ -368,28 +368,27 @@ export function buildGrammar(cpus: readonly CPUHandler[] = Object.values(handler
 				],
 			},
 
-			// `player: .res Sprite { x: 10, name: "HERO" }`: its fields' names aren't labels
+			// A reservation can have a block of field values, with nested blocks for embedded structs.
 			reserve: {
 				begin: String.raw`${HEAD}(\.)((?i:res|ds|fill))${WORD_END}`,
 				beginCaptures: headCaptures(directiveCaptures(2)),
 				end: "$",
+				patterns: [{ include: "#comments" }, { include: "#struct-initializer" }, { include: "#expression" }],
+			},
+
+			"struct-initializer": {
+				begin: String.raw`\{`,
+				end: String.raw`\}`,
+				beginCaptures: { "0": { name: "punctuation.section.block.tsasm" } },
+				endCaptures: { "0": { name: "punctuation.section.block.tsasm" } },
 				patterns: [
 					{ include: "#comments" },
 					{
-						begin: String.raw`\{`,
-						end: String.raw`\}`,
-						beginCaptures: { "0": { name: "punctuation.section.block.tsasm" } },
-						endCaptures: { "0": { name: "punctuation.section.block.tsasm" } },
-						patterns: [
-							{ include: "#comments" },
-							{
-								// `gfx::Sprite` isn't a field.
-								match: String.raw`(?<!:)(${ID})[ \t]*(:)(?!:)`,
-								captures: { "1": { name: "variable.other.property.tsasm" }, "2": { name: "punctuation.separator.key-value.tsasm" } },
-							},
-							{ include: "#expression" },
-						],
+						// `gfx::Sprite` isn't a field.
+						match: String.raw`(?<!:)(${ID})[ \t]*(:)(?!:)`,
+						captures: { "1": { name: "variable.other.property.tsasm" }, "2": { name: "punctuation.separator.key-value.tsasm" } },
 					},
+					{ include: "#struct-initializer" },
 					{ include: "#expression" },
 				],
 			},

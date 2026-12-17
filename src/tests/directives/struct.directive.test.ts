@@ -549,6 +549,83 @@ team: .res Party { sprite: 1 }
 		});
 	});
 
+	describe("nested initializers", () => {
+		const types = `
+.struct Point
+    x .byte 10
+    y .byte 20
+    tag .res 3, "OK"
+      .res 1
+.end
+.struct Player
+    flags .byte 1
+    pos .res Point
+    home .res Point
+.end
+.struct Game
+    active .byte
+    hero .res Player
+    trailer .byte
+.end
+`;
+
+		it.each(["res", "ds", "fill"])("writes partial and empty nested initializers with .%s", (directive) => {
+			expect(
+				bytesOf(`${types}
+.if 1 {
+    state: .${directive} Game {
+        active: 3,
+        hero: {
+            pos: {
+                x: .min(30, 40),
+                tag: [65, 66],
+            },
+            home: {},
+        },
+        trailer: 4,
+    }, $fe
+}
+`),
+			).toEqual([3, 1, 30, 20, 65, 66, 0xfe, 0xfe, 10, 20, 79, 75, 0xfe, 0xfe, 4]);
+		});
+
+		it("records fixups at nested offsets and skips overridden defaults", () => {
+			const assembler = new Assembler(new Cpu6502Handler(), new MockFileHandler(), { logger: new Logger({ sink: new MemorySink(), enabled: false }) });
+			const segments = assembler.assemble(`
+.segment CODE { reloc: true }
+.segment CODE
+    nop
+target: nop
+.struct Inner
+    ptr .word target
+    next .word target
+.end
+.struct Outer
+    flags .byte
+    inner .res Inner
+.end
+outerData: .res Outer { inner: { ptr: later } }
+later: nop
+`);
+			expect(segments[0]).toMatchObject({
+				data: [0xea, 0xea, 0, 7, 0, 1, 0, 0xea],
+				relocs: [
+					{ offset: 3, size: 2, segment: "CODE", targetOffset: 7 },
+					{ offset: 5, size: 2, segment: "CODE", targetOffset: 1 },
+				],
+			});
+		});
+
+		it.each([
+			["hero: { pos: { x: 1, x: 2 } }", "Field 'x' is given twice."],
+			["hero: { pos: { z: 1 } }", "'z' is not a field of struct Point"],
+			["hero: { pos: { x: 1 } y: 2 }", "Unexpected 'y' after the nested field's values."],
+			["hero: { pos: { x: 1 }", "Missing '}' after the struct's field values."],
+		])("rejects malformed or invalid nested values (%s)", (values, message) => {
+			expect(() => bytesOf(`${types}\nstate: .res Game { ${values} }`)).toThrow(message);
+		});
+	});
+
 	describe("arrays of structs", () => {
 		it("reserves each element, repeats defaults and resolves forward element references", () => {
 			expect(

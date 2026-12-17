@@ -134,6 +134,13 @@ nop
 		expect(format(formatted)).toBe(formatted);
 	});
 
+	it("indents each level of nested instance values", () => {
+		const source = "p: .res Player {\npos: {\nx: 1,\n},\nflags: 2,\n}, $ff";
+		const formatted = "p:      .res    Player {\n            pos: {\n                x: 1,\n            },\n            flags: 2,\n        }, $ff";
+		expect(format(source)).toBe(formatted);
+		expect(format(formatted)).toBe(formatted);
+	});
+
 	it("indents struct fields below the header and aligns their size directives", () => {
 		const source = `.struct Sprite
 lda .word
