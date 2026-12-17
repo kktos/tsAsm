@@ -63,7 +63,9 @@ export class DirectiveHandler {
 
 		this.register("NAMESPACE", new NamespaceDirective(assembler));
 		this.register("ENUM", new EnumDirective(runtime));
-		this.register("STRUCT", new StructDirective(assembler, runtime.lister));
+		const structDirective = new StructDirective(assembler, runtime.lister);
+		this.register("STRUCT", structDirective);
+		this.register("UNION", structDirective);
 
 		const procDirective = new ProcDirective(assembler, runtime.lister);
 		this.register("PROC", procDirective);

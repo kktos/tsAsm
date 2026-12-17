@@ -184,7 +184,6 @@ Follow-ups: a function as the value, with 4.8 (`.function apple2(c) = c | $80`, 
 
 ### 4.7 Smaller ones
 
-- `.struct`, what's left: `.union`.
 - `.continue`, to go to a loop's next iteration (`.break` ends the loop), as 64tass's;
 - a `\0` escape;
 - `.abs`, `.sin`, `.cos`, `.chr`, `.ord`: system functions to write user functions with (4.8).

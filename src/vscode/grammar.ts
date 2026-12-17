@@ -347,7 +347,7 @@ export function buildGrammar(cpus: readonly CPUHandler[] = Object.values(handler
 			"named-block": {
 				patterns: [
 					namedDirective("proc|procedure", "entity.name.function.tsasm"),
-					namedDirective("struct", "entity.name.type.struct.tsasm"),
+					namedDirective("struct|union", "entity.name.type.struct.tsasm"),
 					namedDirective("namespace", "entity.name.namespace.tsasm"),
 					namedDirective("module", "entity.name.type.module.tsasm"),
 				],

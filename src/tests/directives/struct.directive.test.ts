@@ -1024,25 +1024,45 @@ describe(".union", () => {
 `;
 
 	it("overlays fields and sizes the union to its largest reservation", () => {
-		expect(bytesOf(`${types}
+		expect(
+			bytesOf(`${types}
 view = $80 as Value
 entry: .res Value, $ff
     lda view.word
     .byte Value.lo, Value.word, Value.raw, .size(Value), .size(entry)
     .word entry.lo, entry.word
-`)).toEqual([255, 255, 255, 255, 0xa5, 0x80, 0, 0, 0, 4, 4, 0, 0x10, 0, 0x10]);
+`),
+		).toEqual([255, 255, 255, 255, 0xa5, 0x80, 0, 0, 0, 4, 4, 0, 0x10, 0, 0x10]);
 	});
 
 	it("writes just the selected member and fills the remaining bytes", () => {
-		expect(bytesOf(`${types}
+		expect(
+			bytesOf(`${types}
     .res Value { word: $1234 }, $ff
     .ds Value { raw: [2, 3] }, $ee
     .fill Value {}, $dd
-`)).toEqual([0x34, 0x12, 0xff, 0xff, 2, 3, 0xee, 0xee, 0xdd, 0xdd, 0xdd, 0xdd]);
+`),
+		).toEqual([0x34, 0x12, 0xff, 0xff, 2, 3, 0xee, 0xee, 0xdd, 0xdd, 0xdd, 0xdd]);
+	});
+
+	it("accepts a braced named union in a keyword block", () => {
+		expect(
+			bytesOf(`
+.if 1
+    .union Value
+    {
+        word .word
+        lo .byte
+    }
+    .res Value { lo: 7 }, $ff
+.end
+`),
+		).toEqual([7, 0xff]);
 	});
 
 	it("embeds unions and applies embedded member defaults when selected", () => {
-		expect(bytesOf(`
+		expect(
+			bytesOf(`
 .struct Point
     x .byte 1
     y .byte 2
@@ -1059,14 +1079,17 @@ entry: .res Value, $ff
     .res Item { value: { point: { y: 7 } } }, $ff
     .res Item, $ee
     .byte Item.value.point.y, Item.tail
-`)).toEqual([9, 1, 7, 0xff, 0xff, 8, 9, 0xee, 0xee, 0xee, 0xee, 8, 2, 5]);
+`),
+		).toEqual([9, 1, 7, 0xff, 0xff, 8, 9, 0xee, 0xee, 0xee, 0xee, 8, 2, 5]);
 	});
 
 	it("gives each array element its own member selection", () => {
-		expect(bytesOf(`${types}
+		expect(
+			bytesOf(`${types}
 items: .res Value[3] { { lo: 7 }, {}, { word: $1234 } }, $ff
     .byte .size(items), items[2].word - items
-`)).toEqual([7, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x34, 0x12, 0xff, 0xff, 12, 8]);
+`),
+		).toEqual([7, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x34, 0x12, 0xff, 0xff, 12, 8]);
 	});
 
 	it("records one fixup at the selected member's offset", () => {
@@ -1097,5 +1120,75 @@ later: nop
 
 	it("rejects duplicate union member names", () => {
 		expect(() => bytesOf(".union Value\n    lo .byte\n    lo .word\n.end")).toThrow("Field 'lo' is defined twice in union Value.");
+	});
+});
+
+describe("inline .union", () => {
+	const packet = `
+.struct Packet {
+    kind .byte 1
+    .union {
+        word .word
+        lo .byte
+    }
+    tail .byte 2
+}
+`;
+
+	it("exposes overlapping members directly and advances past the largest", () => {
+		expect(
+			bytesOf(`${packet}
+pkt: .res Packet { lo: $56 }, $ff
+    .byte Packet.word, Packet.lo, Packet.tail, .size(Packet)
+    .word pkt.word, pkt.lo
+`),
+		).toEqual([1, 0x56, 0xff, 2, 1, 1, 3, 4, 1, 0x10, 1, 0x10]);
+	});
+
+	it("selects one member independently in each inline union", () => {
+		expect(
+			bytesOf(`
+.struct Mixed
+    .union { a .byte }
+    .union
+    {
+        b .word
+        c .byte
+    }
+.end
+    .res Mixed { a: 1, c: 2 }, $ff
+`),
+		).toEqual([1, 2, 0xff]);
+	});
+
+	it("keeps unselected embedded members at the filler", () => {
+		expect(
+			bytesOf(`
+.struct Point
+    x .byte 10
+.end
+.struct Shape
+    .union {
+        point .res Point
+        raw .word
+    }
+.end
+    .res Shape, $fe
+    .res Shape { point: {} }, $ff
+`),
+		).toEqual([0xfe, 0xfe, 10, 0xff]);
+	});
+
+	it("rejects selecting two different members in the same inline union", () => {
+		expect(() => bytesOf(`${packet}\n    .res Packet { lo: 1, word: 2 }`)).toThrow("Only one member of an inline union can be initialized.");
+	});
+
+	it.each([
+		[".union {\n    a .byte\n}", "A union needs a name."],
+		[".union Outer {\n    .union { a .byte }\n}", "An inline union is only allowed in a struct."],
+		[".struct S {\n    a .byte\n    .union { a .word }\n}", "Field 'a' is defined twice in struct S."],
+		[".struct S\n    .union\n        a .byte\n.end", "An inline union needs a braced body."],
+	])("rejects invalid inline unions (%s)", (source, message) => {
+		expect(() => bytesOf(source)).toThrow(message);
 	});
 });

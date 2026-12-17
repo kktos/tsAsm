@@ -19,21 +19,25 @@ export type StructFieldData = {
 export type StructField = StructFieldData & {
 	readonly name: string;
 	readonly offset: number;
+	/** Members of the same inline union share an initializer selection. */
+	readonly unionGroup?: number;
 };
 
 /**
- * A `.struct`: its fields' offsets, read as an object's fields (`Sprite.tile`), and its size (`.size(Sprite)`).
+ * A `.struct` or `.union`: its fields' offsets and the size of its storage.
  * The fields are its only own properties, as written: `.has`, `.json`, `.log` and the symbol file see them as an object's.
  */
 export class StructType {
 	readonly #name: string;
 	readonly #size: number;
 	readonly #fields: ReadonlyMap<string, StructField>;
+	readonly #kind: "struct" | "union";
 
-	constructor(name: string, fields: ReadonlyArray<StructField>, size: number) {
+	constructor(name: string, fields: ReadonlyArray<StructField>, size: number, kind: "struct" | "union" = "struct") {
 		this.#name = name;
 		this.#size = size;
 		this.#fields = new Map(fields.map((field) => [field.name, field]));
+		this.#kind = kind;
 		// A field named `__proto__` is a field too, not the object's prototype.
 		for (const { name, offset } of fields) Object.defineProperty(this, name, { value: offset, enumerable: true });
 	}
@@ -43,7 +47,11 @@ export class StructType {
 		return struct.#name;
 	}
 
-	/** How many bytes it takes: its fields' sizes added up. */
+	static kindOf(struct: StructType): "struct" | "union" {
+		return struct.#kind;
+	}
+
+	/** How many bytes the layout occupies. */
 	static sizeOf(struct: StructLayout): number {
 		return struct instanceof StructArrayType ? struct.length * struct.element.#size : struct.#size;
 	}
@@ -64,7 +72,7 @@ export class StructType {
 		if (found) return found;
 		const fields = [...struct.#fields.keys()];
 		const list = fields.length ? `its fields are ${fields.join(", ")}` : "it has no field";
-		throw new Error(`'${field}' is not a field of struct ${struct.#name}: ${list}.`);
+		throw new Error(`'${field}' is not a field of ${struct.#kind} ${struct.#name}: ${list}.`);
 	}
 }
 
