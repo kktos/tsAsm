@@ -189,8 +189,9 @@ ${SPRITE}
 			[".struct\n    a .byte\n.end", "A struct needs a name."],
 			['.struct S "x"\n.end', `Unexpected '"x"' after the struct's name.`],
 			[".struct S\n    a .byte\n    a .word\n.end", "Field 'a' is defined twice in struct S."],
-			[".struct S\n    a .word 3\n.end", ".word in a struct takes no operand, it is 2 bytes: .res <count> reserves more."],
-			[".struct S\n    a .byte 1\n.end", ".byte in a struct takes no operand, it is 1 byte: .res <count> reserves more."],
+			[".struct S\n    .word 3\n.end", "A default value needs a named struct field."],
+			[".struct S\n    a .byte 256\n.end", "Field 'a' of S: 256 doesn't fit in a byte"],
+			[".struct S\n    a .word later\n.end\nlater:", "Undefined symbol 'LATER'."],
 			[".struct S\n    a\n.end", "The field 'a' has no size: a field is .byte, .word, .long or .res <count>."],
 			[".struct S\n    a .org $1000\n.end", ".org can't be in a struct: a field is .byte, .word, .long or .res <count>."],
 			['.struct S\n    a .text "ab"\n.end', ".text can't be in a struct: a field is .byte, .word, .long or .res <count>."],
@@ -208,10 +209,74 @@ ${SPRITE}
 			const source = `
 .struct S
     a .byte
-    b .word 3
+    b .word $10000
 .end
 `;
 			expect(() => bytesOf(source)).toThrow(expect.objectContaining({ location: expect.objectContaining({ line: 4, column: 13 }) }));
+		});
+	});
+
+	describe("field defaults", () => {
+		it("uses explicit values first, then defaults, then the filler", () => {
+			const source = `
+.const initial = 10
+.struct S
+    x .byte initial
+    w .word $1234
+    l .long $12345678
+    a .db "A"
+    b .dw 0
+    c .dl -1
+      .res 1
+    other .byte
+.end
+p: .res S
+q: .ds S { x: 0 }, $ff
+r: .fill S {}, $ee
+`;
+			const defaults = [10, 0x34, 0x12, 0x78, 0x56, 0x34, 0x12, 0x41, 0, 0, 255, 255, 255, 255];
+			expect(bytesOf(source)).toEqual([...defaults, 0, 0, 0, ...defaults.slice(1), 0xff, 0xff, ...defaults, 0xee, 0xee]);
+		});
+
+		it("resolves defaults in the declaration's scope and encodes them in the CPU's byte order", () => {
+			const assembler = new Assembler(new Cpu6809Handler(), new MockFileHandler(), {
+				segments: [{ name: "CODE", start: 0x1000, size: 0, resizable: true }],
+				logger: new Logger({ sink: new MemorySink(), enabled: false }),
+			});
+			const source = `
+.namespace data
+    .const initial = $1234
+    .struct S
+        w .word initial
+    .end
+.end namespace
+.const initial = $5678
+p: .res data::S
+`;
+			expect(assembler.assemble(source)[0]?.data).toEqual([0x12, 0x34]);
+		});
+
+		it("adds a fixup for each use of a relocatable default and skips overridden defaults", () => {
+			const assembler = new Assembler(new Cpu6502Handler(), new MockFileHandler(), { logger: new Logger({ sink: new MemorySink(), enabled: false }) });
+			const segments = assembler.assemble(`
+.segment CODE { reloc: true }
+.segment CODE
+    nop
+target: nop
+.struct S
+    p .word target
+.end
+    .res S
+    .res S { p: 0 }
+    .res S
+`);
+			expect(segments[0]).toMatchObject({
+				data: [0xea, 0xea, 1, 0, 0, 0, 1, 0],
+				relocs: [
+					{ offset: 2, size: 2, shift: 0, segment: "CODE", targetOffset: 1 },
+					{ offset: 6, size: 2, shift: 0, segment: "CODE", targetOffset: 1 },
+				],
+			});
 		});
 	});
 

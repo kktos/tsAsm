@@ -7,7 +7,9 @@ import type { SymbolValue } from "../assembler/symbol.class";
 import type { ILister } from "../helpers/lister.class";
 import type { ScalarToken, Token } from "../shared/lexer/lexer.class";
 import { AsmError } from "../utils/error.utils";
+import { assertFitsInBytes } from "../utils/number.utils";
 import { tokenText, tokensByLine } from "../utils/token.utils";
+import { checkRelocatableElement } from "./data-element";
 import type { DirectiveContext, IDirective } from "./directive.interface";
 
 /** The fields of a fixed size, by their directive. */
@@ -70,11 +72,11 @@ export class StructDirective implements IDirective {
 		let offset = 0;
 
 		for (const line of tokensByLine(body)) {
-			const field = this.field(line, context);
-			if (field.name !== undefined) {
-				if (seen.has(field.name)) throw AsmError.at(`Field '${field.name}' is defined twice in struct ${name}.`, line[0] as Token);
-				seen.add(field.name);
-				fields.push({ name: field.name, offset, size: field.size, kind: field.kind });
+			const { name: fieldName, ...field } = this.field(name, line, context);
+			if (fieldName !== undefined) {
+				if (seen.has(fieldName)) throw AsmError.at(`Field '${fieldName}' is defined twice in struct ${name}.`, line[0] as Token);
+				seen.add(fieldName);
+				fields.push({ name: fieldName, offset, ...field });
 			}
 			offset += field.size;
 		}
@@ -82,8 +84,8 @@ export class StructDirective implements IDirective {
 		return new StructType(name, fields, offset);
 	}
 
-	/** A line of the body: an optional name, as written, and a directive giving its size. */
-	private field(line: Token[], context: DirectiveContext): { name?: string; size: number; kind: StructField["kind"] } {
+	/** A line of the body: an optional name, and a directive giving its size and any default. */
+	private field(structName: string, line: Token[], context: DirectiveContext): Omit<StructField, "offset" | "name"> & { name?: string } {
 		const first = line[0] as Token;
 		const hasName = first.type === "IDENTIFIER" || first.type === "LABEL";
 		const name = hasName ? ((first.raw as string | undefined) ?? (first.value as string)) : undefined;
@@ -99,14 +101,33 @@ export class StructDirective implements IDirective {
 
 		const fixed = FIXED_SIZES[kind];
 		if (fixed !== undefined) {
-			const [extra] = operand;
-			if (extra)
-				throw AsmError.at(`${written} in a struct takes no operand, it is ${fixed} byte${fixed > 1 ? "s" : ""}: .res <count> reserves more.`, extra);
-			return { name, size: fixed, kind: "number" };
+			const [at] = operand;
+			if (!at) return { name, size: fixed, kind: "number" };
+			if (name === undefined) throw AsmError.at("A default value needs a named struct field.", at);
+			const description = `Field '${name}' of ${structName}:`;
+			const defaultValue = this.readDefault(operand, fixed, description, at, context);
+			return { name, size: fixed, kind: "number", defaultValue };
 		}
 
 		if (!RESERVE.has(kind)) throw AsmError.at(`${written} can't be in a struct: ${FIELD_KINDS}.`, directive);
 		return { name, size: this.count(written, directive, operand, context), kind: "bytes" };
+	}
+
+	/** Resolve defaults in the declaration's scope and validate them even if every instance overrides them. */
+	private readDefault(tokens: Token[], size: number, description: string, at: Token, context: DirectiveContext) {
+		try {
+			const value = this.assembler.expressionEvaluator.evaluateOperand(tokens, { ...context, allowForwardRef: false });
+			if (value === null) throw new Error(`${description} its default must be known where the struct is defined.`);
+			if (value instanceof RelocValue) {
+				checkRelocatableElement(value, size, description, at);
+				if (value.byteShift === undefined) assertFitsInBytes(value.offset, size, description);
+			} else {
+				assertFitsInBytes(value, size, description);
+			}
+			return { value, at };
+		} catch (e) {
+			throw e instanceof AsmError || !(e instanceof Error) ? e : AsmError.at(e.message, at);
+		}
 	}
 
 	/** The byte count of a `.res` field: known where the struct is, as its offsets are. */

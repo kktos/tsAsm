@@ -66,7 +66,7 @@ export class FillDirective implements IDirective {
 			const bytes = Array.from({ length: count }, () => byteValue);
 			// Emitting moves the PC past the bytes: list them where they start.
 			const addr = context.PC.value;
-			if (values && struct) this.writeFields(bytes, struct, values.tokens, { ...context, addr });
+			if (struct) this.writeFields(bytes, struct, values?.tokens ?? [], { ...context, addr });
 			context.emitbytes(bytes);
 
 			this.runtime.lister.directiveWithBytes({
@@ -92,8 +92,7 @@ export class FillDirective implements IDirective {
 	}
 
 	/**
-	 * Writes the values of `{ x: 10, name: "HERO" }` into `bytes`, the struct's, at their fields' offsets: a number field
-	 * takes a number, in the CPU's byte order, a `.res` field a string or an array of bytes, the filler after them.
+	 * Writes explicit values and defaults at their field offsets. The filler covers padding and any remaining bytes.
 	 */
 	private writeFields(bytes: number[], struct: StructType, tokens: Token[], context: DirectiveContext & { addr: number }) {
 		const given = new Set<string>();
@@ -116,6 +115,12 @@ export class FillDirective implements IDirective {
 				// A value that doesn't fit, or isn't a number: located at it, not at the statement.
 				throw e instanceof AsmError || !(e instanceof Error) ? e : AsmError.at(e.message, at);
 			}
+			bytes.splice(field.offset, fieldBytes.length, ...fieldBytes);
+		}
+		for (const field of StructType.fieldsOf(struct)) {
+			if (!field.defaultValue || given.has(field.name)) continue;
+			const { value, at } = field.defaultValue;
+			const fieldBytes = this.fieldBytes(struct, field, value, at, context.addr + field.offset);
 			bytes.splice(field.offset, fieldBytes.length, ...fieldBytes);
 		}
 	}
