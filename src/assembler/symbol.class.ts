@@ -4,7 +4,7 @@ import { AsmError, type DefinitionSite, type IncludeStack } from "../utils/error
 import { getHex } from "../utils/hex.util";
 import type { SymbolInfo } from "./polyasm.types";
 import { RelocValue } from "./reloc-value.class";
-import type { StructType } from "./struct-type.class";
+import type { StructLayout } from "./struct-type.class";
 import { UserFunction } from "./user-function.class";
 
 // Internal unique key for the global namespace to avoid collisions with user namespaces
@@ -43,7 +43,7 @@ interface PASymbol {
 	/** How many values it was given before pass 2, a value set up before assembling included: see `isAmbiguousForwardReference`. */
 	assignments: number;
 	/** The struct it's an instance of, an address: `player.tile` is its value and the field's offset. See `setStruct`. */
-	struct?: StructType;
+	struct?: StructLayout;
 }
 
 type SymbolSite = Pick<PASymbol, "source" | "line" | "column" | "includeStack" | "nameIsComputed">;
@@ -554,7 +554,7 @@ export class PASymbolTable {
 	 * Makes the symbol an instance of `struct`, or of none: `player: .res Sprite`, `enemy = $0300 as Sprite`. Each
 	 * definition says it, so an assignment without `as` makes it of none.
 	 */
-	setStruct(symbolName: string, struct: StructType | undefined) {
+	setStruct(symbolName: string, struct: StructLayout | undefined) {
 		const symbol = this.lookup(symbolName);
 		if (!symbol) throw new Error(`setStruct: Unknown symbol "${symbolName}".`);
 		if (struct) symbol.struct = struct;
@@ -562,7 +562,7 @@ export class PASymbolTable {
 	}
 
 	/** The struct the symbol is an instance of, if any: see `setStruct`. */
-	structOf(symbolName: string): StructType | undefined {
+	structOf(symbolName: string): StructLayout | undefined {
 		return this.lookup(symbolName)?.struct;
 	}
 

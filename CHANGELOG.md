@@ -1,5 +1,9 @@
 # tsAsm — changelog
 
+## 2.6.0
+
+- **TODO 4.7** — Struct instances could only be declared one at a time. _Added fixed-length struct arrays with `.res Sprite[4]` or `as Sprite[4]`, zero-based element and field access, and byte sizes for arrays and elements._
+
 ## 2.5.0
 
 - Extended `.size()` to count declared enum members. For example, `.size(Color)` counts each member, including members that share a value, and returns `0` for an empty enum.

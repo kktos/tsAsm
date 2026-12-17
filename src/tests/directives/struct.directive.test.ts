@@ -455,6 +455,98 @@ p = $90
 		});
 	});
 
+	describe("arrays of structs", () => {
+		it("reserves each element, repeats defaults and resolves forward element references", () => {
+			expect(
+				bytesOf(`
+.struct S
+    x .byte 7
+    y .word
+.end
+    lda sprites[1].y
+sprites: .res S[1 + 1], $ff
+    .byte .size(sprites), .size(sprites[1]), <sprites[1]
+`),
+			).toEqual([0xad, 7, 0x10, 7, 255, 255, 7, 255, 255, 6, 3, 6]);
+		});
+
+		it("types fixed and relocatable addresses, including macro arguments", () => {
+			const assembler = new Assembler(new Cpu6502Handler(), new MockFileHandler(), { logger: new Logger({ sink: new MemorySink(), enabled: false }) });
+			const segments = assembler.assemble(`
+.segment CODE { reloc: true }
+.segment CODE
+.struct S
+    x .byte
+    ptr .word
+.end
+target = $80 as S[2]
+other .equ $0300 as S[2]
+.let third = $0400 as S[2]
+.macro read items
+    lda items[1].ptr
+.end
+    read target
+    lda other[1].ptr
+    lda third[1].ptr
+sprites: .ds S[2]
+    .word sprites[1].ptr
+`);
+			expect(segments[0]).toMatchObject({
+				data: [0xa5, 0x84, 0xad, 4, 3, 0xad, 4, 4, 0, 0, 0, 0, 0, 0, 12, 0],
+				relocs: [{ offset: 14, size: 2, segment: "CODE", targetOffset: 12 }],
+			});
+		});
+
+		it("records a relocation for each element's default", () => {
+			const assembler = new Assembler(new Cpu6502Handler(), new MockFileHandler(), { logger: new Logger({ sink: new MemorySink(), enabled: false }) });
+			const segments = assembler.assemble(`
+.segment CODE { reloc: true }
+.segment CODE
+    nop
+target: nop
+.struct S
+    ptr .word target
+    pad .res 1
+.end
+sprites: .fill S[2], $fe
+`);
+			expect(segments[0]).toMatchObject({
+				data: [0xea, 0xea, 1, 0, 0xfe, 1, 0, 0xfe],
+				relocs: [
+					{ offset: 2, size: 2, segment: "CODE", targetOffset: 1 },
+					{ offset: 5, size: 2, segment: "CODE", targetOffset: 1 },
+				],
+			});
+		});
+
+		it("allows an empty array and preserves element types passed to a macro", () => {
+			expect(
+				bytesOf(`${SPRITE}
+empty: .fill Sprite[0]
+items = $80 as Sprite[2]
+.macro read item
+    lda item.tile
+    .byte .size(item)
+.end
+    read items[1]
+    .byte .size(empty)
+`),
+			).toEqual([0xa5, 0x8e, 12, 0]);
+		});
+
+		it.each(["-1", "3 / 2", '"A"', "later"])("rejects an invalid array length %s", (length) => {
+			expect(() => bytesOf(`${SPRITE}\np: .res Sprite[${length}]\nlater = 2`)).toThrow(/Struct array length/);
+		});
+
+		it("rejects field initializers on an array", () => {
+			expect(() => bytesOf(`${SPRITE}\np: .res Sprite[2] { x: 1 }`)).toThrow("Initializers require a single struct.");
+		});
+
+		it.each(["-1", "2", "3 / 2", '"A"'])("rejects an invalid array index %s", (index) => {
+			expect(() => bytesOf(`${SPRITE}\np: .res Sprite[2]\n    lda p[${index}].tile`)).toThrow(/Struct array index/);
+		});
+	});
+
 	describe("errors on an instance", () => {
 		it.each([
 			[`${SPRITE}\np = $80 as Sprite\n    lda p.color`, "'color' is not a field of struct Sprite: its fields are x, y, tile, name."],

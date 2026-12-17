@@ -459,7 +459,22 @@ enemy = $0300 as Sprite ; no bytes: a Sprite at $0300
     - A macro parameter whose argument is an instance is one: `clear p`, with `sta spr.x` in the body.
     - In a relocatable segment, `player.tile` is relocatable too: the label's offset plus the field's.
 
-Later: arrays of structs (`sprites[2].tile`), nested structs (`player.pos.x`), and `.union`.
+### Arrays of structs
+
+```as
+sprites: .res Sprite[4], $FF
+enemies = $0300 as Sprite[4]
+
+    lda sprites[2].tile
+    ldy #.size(enemies[2])
+```
+
+- The length is a non-negative whole number known at the declaration. `.res`, `.ds` and `.fill` reserve contiguous elements, applying the struct’s defaults to each element and filling the remaining bytes with the optional fill byte (zero by default). Explicit field initializers require a single struct.
+- `as Sprite[4]` types an existing address without emitting bytes. It also works with `.equ` and `.let`.
+- Subscripts are zero-based whole numbers. An out-of-bounds index is an error. `sprites` is the base address, `sprites[2]` is the third element’s address, and `sprites[2].tile` adds the field’s offset. In a relocatable segment those addresses remain relocatable.
+- `.size(sprites)` gives the total byte size (48 above), and `.size(sprites[2])` gives one element’s byte size (12).
+
+Later: nested structs (`player.pos.x`) and `.union`.
 
 ## Conditional assembly
 
@@ -925,8 +940,8 @@ A call is the dot, the name and the `(` glued: `.len("AB")`. `.len ("AB")` and `
       <td>The address of the label with that name</td>
     </tr>
     <tr>
-      <td><code>.size(&lt;struct, instance, or enum&gt;)</code></td>
-      <td>The byte size of a <a href="#structs">struct</a> or instance (<code>.size(Sprite)</code>, <code>.size(player)</code>), or the number of declared <a href="#enums">enum</a> members (<code>.size(Color)</code>).</td>
+      <td><code>.size(&lt;struct, instance, struct array, or enum&gt;)</code></td>
+      <td>The byte size of a <a href="#structs">struct</a> instance, or array (<code>.size(Sprite)</code>, <code>.size(player)</code>, <code>.size(sprites)</code>), or the number of declared <a href="#enums">enum</a> members (<code>.size(Color)</code>).</td>
     </tr>
     <tr>
       <td><code>.has(&lt;object&gt;, &lt;key&gt;)</code></td>

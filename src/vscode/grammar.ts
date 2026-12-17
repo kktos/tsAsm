@@ -61,8 +61,8 @@ const EXPRESSION: Record<string, Rule> = {
 			{ include: "#numbers" },
 			{ name: "keyword.operator.spread.tsasm", match: String.raw`\.\.\.` },
 			{
-				// `enemy = $0300 as Sprite`: the struct the value is an instance of, at the end of the line
-				match: String.raw`\b((?i:as))[ \t]+(${ID}(?:::${ID})?)(?=[ \t]*(?:$|;|//|/\*))`,
+				// `enemy = $0300 as Sprite` or `enemies = $0300 as Sprite[4]`
+				match: String.raw`\b((?i:as))[ \t]+(${ID}(?:::${ID})?)(?=[ \t]*(?:\[|$|;|//|/\*))`,
 				captures: { "1": { name: "keyword.other.tsasm" }, "2": { name: "entity.name.type.struct.tsasm" } },
 			},
 			{

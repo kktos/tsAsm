@@ -1,5 +1,5 @@
 import { notRelocatable, RelocValue } from "../assembler/reloc-value.class";
-import { type StructField, StructType } from "../assembler/struct-type.class";
+import { StructArrayLengthError, StructArrayType, type StructField, type StructLayout, StructType } from "../assembler/struct-type.class";
 import type { SymbolValue } from "../assembler/symbol.class";
 import type { Endianness } from "../cpu/cpuhandler.interface";
 import type { ScalarToken, Token } from "../shared/lexer/lexer.class";
@@ -34,6 +34,7 @@ export class FillDirective implements IDirective {
 			try {
 				byteCount = this.count(directive, countTokens, context).count;
 			} catch (e) {
+				if (e instanceof StructArrayLengthError) throw e;
 				// Error evaluating in pass one, but we must continue. Assume 0 size.
 				this.runtime.warn(`Could not evaluate the .FILL count: ${e instanceof Error ? e.message : e}`);
 				return;
@@ -56,16 +57,23 @@ export class FillDirective implements IDirective {
 		const fillerValue = fillerTokens ? this.runtime.evaluator.evaluateAsNumber(fillerTokens, context) : 0;
 		assertFitsInBytes(fillerValue, 1, `.${directive.value} value:`);
 
+		if (values && struct instanceof StructArrayType)
+			throw AsmError.at("Struct arrays take field defaults and a filler byte. Initializers require a single struct.", values.brace);
 		if (values && !struct)
 			throw AsmError.at(`Values in { } are a struct's fields: .${directive.value} ${tokensText(countTokens)} reserves no struct.`, values.brace);
 
-		if (count > 0) {
+		if (count !== null && count > 0) {
 			// Ensure filler value is a single byte
 			const byteValue = fillerValue & 0xff;
 			const bytes = Array.from({ length: count }, () => byteValue);
 			// Emitting moves the PC past the bytes: list them where they start.
 			const addr = context.PC.value;
-			if (struct) this.writeFields(bytes, struct, values?.tokens ?? [], { ...context, addr });
+			if (struct instanceof StructArrayType) {
+				const stride = StructType.sizeOf(struct.element);
+				for (let offset = 0; offset < count; offset += stride) this.writeDefaults(bytes, struct.element, offset, addr);
+			} else if (struct) {
+				this.writeFields(bytes, struct, values?.tokens ?? [], { ...context, addr });
+			}
 			context.emitbytes(bytes);
 
 			this.runtime.lister.directiveWithBytes({
@@ -82,9 +90,9 @@ export class FillDirective implements IDirective {
 	 * The byte count: a number, or a struct, its size, making the label on the line an instance of it (`player: .res Sprite`).
 	 * Null in pass 1 when it's defined later.
 	 */
-	private count(directive: ScalarToken, countTokens: Token[], context: DirectiveContext): { count: number; struct?: StructType } {
-		const value = this.runtime.evaluator.evaluate(countTokens, context);
-		if (!(value instanceof StructType)) return { count: this.runtime.evaluator.asNumber(notRelocatable(value)) };
+	private count(directive: ScalarToken, countTokens: Token[], context: DirectiveContext): { count: number | null; struct?: StructLayout } {
+		const value = this.runtime.evaluator.evaluate(countTokens, { ...context, allowStructArray: true });
+		if (!(value instanceof StructType || value instanceof StructArrayType)) return { count: this.runtime.evaluator.asNumber(notRelocatable(value)) };
 		const label = this.runtime.lineLabel(directive);
 		if (label) this.runtime.symbolTable.setStruct(label, value);
 		return { count: StructType.sizeOf(value), struct: value };
@@ -118,15 +126,20 @@ export class FillDirective implements IDirective {
 				bytes[field.offset + index] = byte;
 			});
 		}
+		this.writeDefaults(bytes, struct, 0, context.addr, given);
+	}
+
+	private writeDefaults(bytes: number[], struct: StructType, elementOffset: number, addr: number, given?: ReadonlySet<string>) {
 		for (const field of StructType.fieldsOf(struct)) {
-			const { defaultValue, offset } = field;
-			if (!defaultValue || given.has(field.name)) continue;
+			const { defaultValue } = field;
+			if (!defaultValue || given?.has(field.name)) continue;
+			const offset = elementOffset + field.offset;
 			if ("fill" in defaultValue) {
 				bytes.fill(defaultValue.fill, offset, offset + field.size);
 				continue;
 			}
 			const fieldBytes =
-				"bytes" in defaultValue ? defaultValue.bytes : this.fieldBytes(struct, field, defaultValue.value, defaultValue.at, context.addr + offset);
+				"bytes" in defaultValue ? defaultValue.bytes : this.fieldBytes(struct, field, defaultValue.value, defaultValue.at, addr + offset);
 			fieldBytes.forEach((byte, index) => {
 				bytes[offset + index] = byte;
 			});

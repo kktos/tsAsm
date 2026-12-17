@@ -165,6 +165,7 @@ describe("VS Code grammar", () => {
 		["enemy = $0300 as Sprite ; the enemy", "Sprite", "entity.name.type.struct.tsasm"],
 		["p .equ $80 AS gfx::Sprite", "gfx::Sprite", "entity.name.type.struct.tsasm"],
 		[".let p = $80 as Sprite", "Sprite", "entity.name.type.struct.tsasm"],
+		[".let sprites = $80 as Sprite[2 + 2]", "Sprite", "entity.name.type.struct.tsasm"],
 		[".const (member) = id", "const", "keyword.control.directive.tsasm"],
 		['player: .res Sprite { x: 10, name: "HERO" }, $FF', "name", "variable.other.property.tsasm"],
 		["p .ds gfx::Sprite { x: 1 }", "x", "variable.other.property.tsasm"],
