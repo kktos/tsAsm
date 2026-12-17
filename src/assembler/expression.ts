@@ -18,6 +18,7 @@ import type {
 } from "../shared/lexer/lexer.class";
 import { AsmError, type AsmNote } from "../utils/error.utils";
 import { charCode } from "../utils/number.utils";
+import { stringToBytes } from "../utils/string.utils";
 import { fieldValue } from "../utils/symbol.utils";
 import { isGlued, nestingDelta, tokenText } from "../utils/token.utils";
 import { type EvaluationContext, type EvaluatorHost, PRECEDENCE } from "./expression.types";
@@ -29,6 +30,8 @@ import { UserFunction } from "./user-function.class";
 const UNARY_TEST_OPERATORS = new Set([")", "]"]);
 // What two strings do as text: `+` joins them, the others compare them.
 const STRING_OPERATORS = new Set(["+", "=", "==", "!="]);
+
+const isSingleCodePoint = (value: string) => value.length === 1 || (value.length === 2 && (value.codePointAt(0) ?? 0) > 0xffff);
 
 const notACharMessage = (value: string) => `Only a one-character string can be used as a number: ${JSON.stringify(value)}.`;
 const UNARY_OPERATORS = new Set(["UNARY_MINUS", "!", "UNARY_LSB", "UNARY_MSB", "UNARY_BANK"]);
@@ -60,6 +63,7 @@ class StructAddress {
 
 export class ExpressionEvaluator {
 	public readonly functionDispatcher: FunctionDispatcher;
+	private encodingCharacter = false;
 	/** The user functions being called, each with how many of its calls are running: see `callFunction`. */
 	private readonly runningCalls = new Map<UserFunction, number>();
 	/** The errors already given the note of the function they're in: only the innermost function's. */
@@ -93,23 +97,51 @@ export class ExpressionEvaluator {
 	 * A one-character string is its character code: `lda #"A"`.
 	 */
 	public evaluateAsNumber(tokens: Token[], context: EvaluationContext) {
-		return this.asNumber(notRelocatable(this.evaluate(tokens, context)));
+		return this.asNumber(notRelocatable(this.evaluate(tokens, context)), context, tokens[0]);
 	}
 
 	/** An instruction's operand: a number, as `evaluateAsNumber`, or a relocatable value, whose fixup is recorded. */
 	public evaluateOperand(tokens: Token[], context: EvaluationContext): number | RelocValue | null {
 		const value = this.evaluate(tokens, context);
-		return value instanceof RelocValue ? value : this.asNumber(value);
+		return value instanceof RelocValue ? value : this.asNumber(value, context, tokens[0]);
 	}
 
 	/** `value` as a number: a one-char string is its char's code, null (not known yet) stays null, anything else is an error. */
-	public asNumber(value: SymbolValue) {
-		const result = charCode(value);
+	public asNumber(value: SymbolValue, context?: EvaluationContext, at?: Token) {
+		const result = context && at ? this.characterCode(value, context, at) : charCode(value);
 
 		if (typeof result === "string") throw new Error(notACharMessage(result));
 		if (result !== null && typeof result !== "number") throw new Error("Expression did not evaluate to a number as expected.");
 
 		return result;
+	}
+
+	public stringBytes(value: string, description: string, context: EvaluationContext, at: Token): number[] {
+		const fn = this.activeCharmap();
+		return fn ? Array.from(value, (character) => this.encodeCharacter(fn, character, context, at)) : stringToBytes(value, description);
+	}
+
+	private activeCharmap() {
+		return this.encodingCharacter ? undefined : this.host.charmap?.();
+	}
+
+	private characterCode<T>(value: T, context: EvaluationContext, at: Token): T | number {
+		const fn = this.activeCharmap();
+		if ((fn || this.encodingCharacter) && typeof value === "string" && isSingleCodePoint(value)) {
+			return fn ? this.encodeCharacter(fn, value, context, at) : (value.codePointAt(0) as number);
+		}
+		return charCode(value);
+	}
+
+	private encodeCharacter(fn: UserFunction, character: string, context: EvaluationContext, at: Token): number {
+		this.encodingCharacter = true;
+		try {
+			const result = this.invokeFunction(fn, at, [character], { ...context, allowForwardRef: false });
+			if (typeof result === "number" && Number.isInteger(result) && result >= 0 && result <= 0xff) return result;
+			throw AsmError.at(`Character map function '${fn.name}' must return an integer from $00 to $FF for ${JSON.stringify(character)}.`, at);
+		} finally {
+			this.encodingCharacter = false;
+		}
 	}
 
 	/**
@@ -651,12 +683,12 @@ export class ExpressionEvaluator {
 				case "OPERATOR": {
 					const right = stack.pop();
 					const operand = StructAddress.unwrap(right);
-					if (this.handleUnaryOperator(token as OperatorToken, operand, stack)) break;
+					if (this.handleUnaryOperator(token as OperatorToken, operand, stack, context)) break;
 					if (token.value === "ARRAY_ACCESS") {
 						this.handleArrayAccessOperator(token as OperatorToken, operand, stack, context, index === rpnTokens.length - 1);
 						break;
 					}
-					this.handleBinaryOperator(token as OperatorToken, operand, stack);
+					this.handleBinaryOperator(token as OperatorToken, operand, stack, context);
 					break;
 				}
 			}
@@ -728,13 +760,20 @@ export class ExpressionEvaluator {
 			context.allowForwardRef,
 			(fn, args) => this.callFunctionRef(fn, args, context, resolver),
 			(element) => this.elementValue(element, context),
+			(value) => this.characterCode(value, context, token),
 		);
 	}
 
-	private handleUnaryOperator(token: OperatorToken, operand: SymbolValue | undefined | null, stack: (SymbolValue | null)[]): boolean {
-		const right = charCode(operand);
-		if (typeof right === "string" && UNARY_OPERATORS.has(token.value)) throw AsmError.at(notACharMessage(right), token);
-		if (right instanceof RelocValue && UNARY_OPERATORS.has(token.value)) {
+	private handleUnaryOperator(
+		token: OperatorToken,
+		operand: SymbolValue | undefined | null,
+		stack: (SymbolValue | null)[],
+		context: EvaluationContext,
+	): boolean {
+		if (!UNARY_OPERATORS.has(token.value)) return false;
+		const right = this.characterCode(operand, context, token);
+		if (typeof right === "string") throw AsmError.at(notACharMessage(right), token);
+		if (right instanceof RelocValue) {
 			const what = `'${UNARY_SYMBOLS[token.value]}'`;
 			const shift = BYTE_SHIFTS[token.value];
 			if (shift === undefined) throw AsmError.at(relocatableArgumentMessage(`Operator ${what}`, right), token);
@@ -831,15 +870,26 @@ export class ExpressionEvaluator {
 		stack.push(this.elementValue(array[arrIdx] as SymbolValue, context));
 	}
 
-	private handleBinaryOperator(token: OperatorToken, rightOperand: SymbolValue | undefined | null, stack: (SymbolValue | null)[]): void {
+	private handleBinaryOperator(
+		token: OperatorToken,
+		rightOperand: SymbolValue | undefined | null,
+		stack: (SymbolValue | null)[],
+		context: EvaluationContext,
+	): void {
 		let left = StructAddress.unwrap(stack.pop());
 		let right = rightOperand;
 		if (left === undefined || right === undefined) throw AsmError.at(`Binary operator '${token.value}' requires two operands.`, token);
+		// Pass 1 may not know whether this is a string operation or a numeric one yet.
+		if (left === null || right === null) {
+			stack.push(null);
+			return;
+		}
 
 		// Two strings keep their text for + = == !=. Otherwise a one-char string is a number: "A"+1, $80|"H", "9"-"0".
-		if (typeof left !== "string" || typeof right !== "string" || (!STRING_OPERATORS.has(token.value) && left.length === 1 && right.length === 1)) {
-			left = charCode(left);
-			right = charCode(right);
+		const single = this.activeCharmap() || this.encodingCharacter ? isSingleCodePoint : (value: string) => value.length === 1;
+		if (typeof left !== "string" || typeof right !== "string" || (!STRING_OPERATORS.has(token.value) && single(left) && single(right))) {
+			left = this.characterCode(left, context, token);
+			right = this.characterCode(right, context, token);
 		}
 		// A longer string next to a number: "AB"+1, 1+"AB"
 		if (typeof left === "string" && typeof right === "number") throw AsmError.at(notACharMessage(left), token);
@@ -847,11 +897,6 @@ export class ExpressionEvaluator {
 
 		// Handle string operations first
 		if (typeof left === "string") {
-			// when pass 1 and forward ref: not known yet, as with a number
-			if (right === null) {
-				stack.push(null);
-				return;
-			}
 			if (typeof right !== "string") throw AsmError.at(`Binary operator '${token.value}' requires two strings.`, token);
 
 			switch (token.value) {
@@ -870,11 +915,6 @@ export class ExpressionEvaluator {
 			}
 		}
 
-		// when pass 1 and forward ref
-		if (left === null || right === null) {
-			stack.push(null);
-			return;
-		}
 		if (left instanceof RelocValue || right instanceof RelocValue) {
 			stack.push(this.relocatableOperation(token, left, right));
 			return;
@@ -974,17 +1014,26 @@ export class ExpressionEvaluator {
 	 * The function `token` names, given to a function (`f` or `.lobyte` in `.map(list, f)`): defined at this point, as
 	 * for a call. A macro parameter stands for its argument, a function's name.
 	 */
-	private functionRef(token: ScalarToken, context: EvaluationContext): FunctionRef {
-		let named: ScalarToken = token;
+	private namedFunctionToken(token: ScalarToken, context: EvaluationContext): ScalarToken {
 		const argTokens = context.macroArgs?.get(token.value);
-		if (argTokens) {
-			const [first, second] = argTokens;
-			if (argTokens.length === 1 && first?.type === "IDENTIFIER") named = { ...first, line: token.line, column: token.column };
-			else if (argTokens.length === 2 && first?.type === "DOT" && second?.type === "IDENTIFIER")
-				named = { ...second, value: `.${second.value}`, raw: `.${tokenText(second)}`, line: token.line, column: token.column };
-			else throw AsmError.at(`'${token.raw ?? token.value}' must be a function's name: f or .lobyte.`, token);
-		}
+		if (!argTokens) return token;
+		const [first, second] = argTokens;
+		if (argTokens.length === 1 && first?.type === "IDENTIFIER") return { ...first, line: token.line, column: token.column };
+		if (argTokens.length === 2 && first?.type === "DOT" && second?.type === "IDENTIFIER")
+			return { ...second, value: `.${second.value}`, raw: `.${tokenText(second)}`, line: token.line, column: token.column };
+		throw AsmError.at(`'${token.raw ?? token.value}' must be a function's name: f or .lobyte.`, token);
+	}
 
+	public resolveCharmap(name: ScalarToken, context: EvaluationContext): { fn: UserFunction | undefined; token: ScalarToken } {
+		const token = this.namedFunctionToken(name, context);
+		if (token.value.toUpperCase() === "NONE") return { fn: undefined, token };
+		const fn = this.inArgumentScope(token.argumentScope, context, () => this.resolveUserFunction(token));
+		if (fn.parameters.length !== 1) throw AsmError.at(`Character map function '${fn.name}' must take one argument.`, token);
+		return { fn, token };
+	}
+
+	private functionRef(token: ScalarToken, context: EvaluationContext): FunctionRef {
+		const named = this.namedFunctionToken(token, context);
 		const written = named.raw ?? named.value;
 		if (named.value.startsWith(".")) {
 			const arity = this.functionDispatcher.arity(named.value.slice(1));
@@ -993,10 +1042,7 @@ export class ExpressionEvaluator {
 		}
 
 		return this.inArgumentScope(named.argumentScope, context, () => {
-			const fn = this.symbolTable.isDefined(named.value) ? this.symbolTable.lookupSymbol(named.value) : undefined;
-			if (fn === undefined) throw AsmError.at(`Unknown function '${written}'.`, named);
-			if (!(fn instanceof UserFunction)) throw AsmError.at(`'${written}' isn't a function.`, named);
-			this.host.referenceSymbol?.(named, named.value);
+			const fn = this.resolveUserFunction(named);
 			return new FunctionRef(written, false, named, [fn.parameters.length, fn.parameters.length]);
 		});
 	}
@@ -1018,6 +1064,7 @@ export class ExpressionEvaluator {
 				scoped.allowForwardRef,
 				undefined,
 				(element) => this.elementValue(element, scoped),
+				(value) => this.characterCode(value, scoped, fn.token),
 			);
 			return stack[0] as SymbolValue | null;
 		});
@@ -1029,13 +1076,20 @@ export class ExpressionEvaluator {
 	 * located at the call, with a note at the function.
 	 */
 	private callFunction(token: ScalarToken, args: (SymbolValue | null)[], context: EvaluationContext): SymbolValue {
+		return this.invokeFunction(this.resolveUserFunction(token), token, args, context);
+	}
+
+	private resolveUserFunction(token: ScalarToken): UserFunction {
 		const name = token.raw ?? token.value;
 		// Defined at this point: pass 2 has the functions pass 1 defined further down, as `.def()` knows.
 		const fn = this.symbolTable.isDefined(token.value) ? this.symbolTable.lookupSymbol(token.value) : undefined;
 		if (fn === undefined) throw AsmError.at(`Unknown function '${name}'.`, token);
 		if (!(fn instanceof UserFunction)) throw AsmError.at(`'${name}' isn't a function.`, token);
 		this.host.referenceSymbol?.(token, token.value);
+		return fn;
+	}
 
+	private invokeFunction(fn: UserFunction, token: Token, args: (SymbolValue | null)[], context: EvaluationContext): SymbolValue {
 		const { parameters } = fn;
 		if (args.length !== parameters.length)
 			throw AsmError.at(
@@ -1054,6 +1108,7 @@ export class ExpressionEvaluator {
 			);
 
 		this.runningCalls.set(fn, depth + 1);
+		const restoreOptions = this.host.useFunctionOptions?.(fn);
 		try {
 			return this.symbolTable.withFunctionScope(fn.scopes, `function ${fn.name}`, () => {
 				const { file = "", line = token.line, column = token.column } = fn.site.location;
@@ -1073,6 +1128,7 @@ export class ExpressionEvaluator {
 			error.location = { line: token.line, column: token.column };
 			throw error;
 		} finally {
+			restoreOptions?.();
 			if (depth === 0) this.runningCalls.delete(fn);
 			else this.runningCalls.set(fn, depth);
 		}

@@ -57,6 +57,17 @@ describe("Function .range()", () => {
 });
 
 describe("Function .map()", () => {
+	it("should map strings one Unicode code point at a time", () => {
+		const bytes = assemble(`
+			.fn coutChar(c) = c | $80
+			.fn isFace(c) = c == "😀"
+			.db ... .map("HELLO", coutChar), $00
+			.db ... .map("A😀B", isFace)
+			.db .len(.map("", coutChar))
+		`);
+		expect(bytes).toEqual([0xc8, 0xc5, 0xcc, 0xcc, 0xcf, 0, 0, 1, 0, 0]);
+	});
+
 	it("should call a user function on each element", () => {
 		const bytes = assemble(`
 			.fn row(c) = c * 16
@@ -147,6 +158,82 @@ describe("Function .map()", () => {
 		expect(() => assemble(".db ... .map([1], 3)")).toThrow(notAFunction);
 		expect(() => assemble(".db ... .map([1], .lobyte(2))")).toThrow(notAFunction);
 		expect(() => assemble(".fn f(x) = x\n.db ... .map([1], (f))")).toThrow("'f' is a function: call it, f(…).");
-		expect(() => assemble(".db ... .map(1, .lobyte)")).toThrow("First argument to .MAP() must be an array.");
+		expect(() => assemble(".db ... .map(1, .lobyte)")).toThrow("First argument to .MAP() must be an array or a string.");
+	});
+});
+
+describe(".option charmap", () => {
+	it("maps string data and numeric coercion while keeping string values intact", () => {
+		const bytes = assemble(`
+			.fn encode(c) = c == "9" || c == "😀"
+			.option charmap encode
+			.text "9😀A"
+			.cstr "9"
+			.pstr "9"
+			.pstrl "9"
+			.dw "9"
+			.dl "9"
+			cmp #"9"
+			.db "9"-"0", .lobyte("9"), .len("9"), "9" == "😀"
+			.option charmap none
+			.db "9"
+		`);
+		expect(bytes).toEqual([1, 1, 0, 1, 0, 1, 1, 1, 0, 1, 1, 0, 1, 0, 0, 0, 0xc9, 1, 1, 1, 1, 0, 0x39]);
+	});
+
+	it("uses the map from the macro definition and restores it after an include", () => {
+		const files = new MockFileHandler();
+		files.readSourceFile = (name) => {
+			files.fullpath = name;
+			return `
+			.db "A"
+			.fn libCode(c) = c + 2
+			.option charmap libCode
+			.macro libText
+				.db "A"
+			.end
+			`;
+		};
+		const asm = new Assembler(new Cpu6502Handler(), files, { segments: [{ name: "CODE", start: 0x1000, size: 0, resizable: true }] });
+		asm.assemble(`
+			.fn mainCode(c) = c + 1
+			.option charmap mainCode
+			.include "/lib.asm"
+			libText
+			.db "A"
+		`);
+		expect(asm.link()).toEqual([0x41, 0x43, 0x42]);
+	});
+
+	it("rejects an invalid encoder or byte", () => {
+		expect(() => assemble(".option charmap missing")).toThrow("Unknown function 'missing'.");
+		expect(() => assemble(".fn pair(x, y) = x\n.option charmap pair")).toThrow("must take one argument");
+		expect(() => assemble('.fn bad(c) = 256\n.option charmap bad\n.db "A"')).toThrow("must return an integer from $00 to $FF");
+	});
+
+	it("allows a macro to select a mapping for its body by parameter", () => {
+		const bytes = assemble(`
+			.fn plusOne(c) = c + 1
+			.macro emitWith encoder
+				.option charmap encoder
+				.text "A"
+			.end
+			emitWith plusOne
+			.text "A"
+		`);
+		expect(bytes).toEqual([0x42, 0x41]);
+	});
+
+	it("passes raw characters to a block encoder defined with a map already active", () => {
+		const bytes = assemble(`
+			.fn zero(c) = 0
+			.option charmap zero
+			.fn plusOne(c) {
+				.return .lobyte(c) + 1
+			}
+			.option charmap plusOne
+			.db "A", <"A", 0+"A"
+		`);
+		expect(bytes).toEqual([0x42, 0x42, 0x42]);
 	});
 });

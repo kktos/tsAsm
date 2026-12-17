@@ -443,6 +443,7 @@ export class Linker {
 			macroHandler,
 			// A link script has no .option
 			option: (name) => DEFAULT_OPTIONS[name],
+			localOptions: () => DEFAULT_OPTIONS,
 			warn: (message, position) => logger.warn(errorLocator.warning(message, position)),
 			currentStatement: () => statementToken,
 			// A link script's labels are its own: none of them is a struct's.

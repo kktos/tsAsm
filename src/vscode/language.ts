@@ -69,6 +69,9 @@ export function language(): Language {
 		directives: assembler.parser.directiveNames().filter((name) => /^[A-Z]\w*$/.test(name) && !own.has(name)),
 		functions: assembler.expressionEvaluator.functionDispatcher.list(),
 		variables: Object.entries(SYSTEM_VARIABLES).map(([name, description]) => ({ name, description })),
-		options: (Object.keys(DEFAULT_OPTIONS) as OptionName[]).map((name) => ({ name, values: optionValuesText(name) })),
+		options: [
+			...(Object.keys(DEFAULT_OPTIONS) as OptionName[]).map((name) => ({ name, values: optionValuesText(name) })),
+			{ name: "charmap", values: "a user function or none" },
+		],
 	};
 }

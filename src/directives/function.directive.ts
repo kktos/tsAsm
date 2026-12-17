@@ -1,4 +1,3 @@
-import { LOCAL_OPTIONS, type LocalOptions } from "../assembler/options";
 import type { Parser } from "../assembler/parser.class";
 import { UserFunction } from "../assembler/user-function.class";
 import { tokensText } from "../helpers/lister.class";
@@ -83,7 +82,7 @@ export class FunctionDirective implements IDirective {
 		const statement = this.runtime.currentStatement() ?? directive;
 		const site = this.runtime.definitionSite(statement);
 		site.location.file ??= context.filename;
-		const options = Object.fromEntries(LOCAL_OPTIONS.map((option) => [option, this.runtime.option(option)])) as LocalOptions;
+		const options = this.runtime.localOptions();
 		const macroArgs = this.macroArgs(context, parameters);
 		return new UserFunction(name, parameters, body, !assign, this.runtime.symbolTable.captureScopes(), site, options, macroArgs);
 	}

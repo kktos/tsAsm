@@ -402,6 +402,24 @@ table = [2, 3]
 
 Each directive accepts several strings separated by commas, and `...` spreads an array of strings: `.cstr ...names` writes one string per element.
 
+### Character mapping
+
+Use [`.map(text, function)`](#building-an-array) to convert a single string explicitly. Use `.option charmap <function>` to apply the conversion from the next statement on. Give the name of a previously defined user function taking one argument. `.option charmap none` restores the default character codes.
+
+```as
+.fn coutChar(c) = c | $80
+.option charmap coutChar
+.cstr "HELLO"     ; C8 C5 CC CC CF 00
+cmp #"H"          ; C9 C8 on the 6502
+.option charmap none
+```
+
+The function receives each Unicode code point as a string. Character-to-number conversions while the encoder runs use raw code points. The encoder must return an integer from `$00` to `$FF` for every character it is given.
+
+The map applies to string data and to single characters used as numbers, including operands, arithmetic such as `"9"-"0"`, and numeric function arguments. A string still contains its original text, so concatenation, string equality and `.len()` work on that text. String terminators and length prefixes are generated directly.
+
+`charmap` is a source-only [local option](#global-and-local-options). Every file starts with mapping disabled. A macro or function uses the map active at its definition.
+
 ## Structured data: `.define`
 
 `.define` loads structured data into a symbol, from a block or from a file. The block is parsed by a data processor: the command-line tool provides `YAML` (the default), `JSON` and `TEXT`. A library user registers their own (see the [README](README.md#library)).
@@ -900,6 +918,7 @@ For columns that line up, build each line with `.pad()`: a tab moves to the next
 | `.option repeat.start <n>`                     | Where a [`.repeat`](#loops) iterator without `FROM` starts: `0` or `1` (default `1`)     |
 | `.option for.start <n>`                        | Where a [`.for`](#loops) index without `FROM` starts: `0` or `1` (default `0`)           |
 | `.option function.recursion <n>`               | How deep a [function](#functions) can call itself: `0` to `256` (default `64`)           |
+| `.option charmap <function or none>`           | Set a file-local [character map](#character-mapping) (default `none`)                    |
 
 The char is one of `:` `@` `!` `?` `_` `~`, and the two options can have different ones. Elsewhere, the char keeps its meaning: with `anon.marker "!"`, `!x` and `!=` are still operators.
 
@@ -942,7 +961,7 @@ To include a source written for another assembler:
 .option local.prefix ":"
 ```
 
-**Local options**: `repeat.start` and `for.start`. They are about what the code means, so each file decides for itself, and its loops count the same wherever it's included:
+**Local options**: `repeat.start`, `for.start` and `charmap`. They affect how the source assembles, so each file decides for itself:
 
 - Each file starts with the values the assembler was given, not with its includer's.
 - An option takes effect from the next statement on, until the end of its file: after an `.include`, the includer's values are back.
@@ -1094,8 +1113,8 @@ A call is the dot, the name and the `(` glued: `.len("AB")`. `.len ("AB")` and `
       <td>An array of <code>count</code> numbers from <code>start</code>, <code>step</code> apart (1 by default): see <a href="#building-an-array">Building an array</a></td>
     </tr>
     <tr>
-      <td><code>.map(&lt;array&gt;, &lt;function&gt;)</code></td>
-      <td>A new array, of the function's value for each element: see <a href="#building-an-array">Building an array</a></td>
+      <td><code>.map(&lt;array or string&gt;, &lt;function&gt;)</code></td>
+      <td>A new array with one result per array element or string code point. See <a href="#building-an-array">Building an array</a>.</td>
     </tr>
     <tr>
       <td><code>.split(&lt;string&gt; [, &lt;separator&gt;])</code></td>
@@ -1112,11 +1131,14 @@ A call is the dot, the name and the `(` glued: `.len("AB")`. `.len ("AB")` and `
 
 `.range(<start>, <count> [, <step>])` gives `count` numbers from `start`, `step` apart: `.range(0, 4)` is `[0, 1, 2, 3]`, `.range(1, 3)` is `[1, 2, 3]`, `.range(0, 4, 2)` is `[0, 2, 4, 6]`, `.range(5, 3, -1)` is `[5, 4, 3]`. The second argument is a count, as `.repeat`'s, not an end: the array has that many elements. All three are whole numbers, the count `0` or more (`0` gives `[]`), the step not `0`. A one-character string is its character code, as wherever a number is expected: `.range("0", 10)` gives the codes of the ten digits, `$30` to `$39`.
 
-`.map(<array>, <function>)` calls the function with each element and gives the array of its values. The function is written by its name, not called: a [user function](#functions) defined before (`row`), or a system function with its dot (`.lobyte`). It must take one argument.
+`.map(<array or string>, <function>)` calls the function with each array element or Unicode code point and returns an array of the results. Each code point is passed as a string. An empty string gives an empty array. Supply the function by name. It can be a previously defined [user function](#functions) such as `row` or a system function with its dot such as `.lobyte`. It must accept one argument.
 
 ```as
 .fn row(c) = c * 16
 .db ... .map(.range(0, 16), row)   ; 00 10 20 … F0
+
+.fn coutChar(c) = c | $80
+.db ... .map("HELLO", coutChar), $00   ; C8 C5 CC CC CF 00
 
 addrs = [reset, nmi, irq]
 lo: .db ... .map(addrs, .lobyte)   ; a table of addresses, split

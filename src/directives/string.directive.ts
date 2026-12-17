@@ -1,6 +1,5 @@
 import type { Endianness } from "../cpu/cpuhandler.interface";
 import type { ScalarToken } from "../shared/lexer/lexer.class";
-import { stringToBytes } from "../utils/string.utils";
 import { undefinedSymbolName } from "../utils/symbol.utils";
 import type { DirectiveContext, DirectiveRuntime, IDirective } from "./directive.interface";
 import { readListElement } from "./list-element";
@@ -24,7 +23,7 @@ export class StringDirective implements IDirective {
 
 	public handlePassTwo(directive: ScalarToken, context: DirectiveContext) {
 		const strings = this.getStrings(directive, context);
-		const bytes = this.encodeData(directive, strings);
+		const bytes = this.encodeData(directive, strings, context);
 
 		this.runtime.lister.bytes({
 			addr: context.PC.value,
@@ -63,7 +62,7 @@ export class StringDirective implements IDirective {
 		const strings = this.getStrings(directive, context);
 		let totalSize = 0;
 		for (const str of strings) {
-			totalSize += stringToBytes(str, `.${directive.value}:`).length;
+			totalSize += this.runtime.evaluator.stringBytes(str, `.${directive.value}:`, context, directive).length;
 			switch (this.format) {
 				case "CSTR":
 					totalSize += 1;
@@ -79,11 +78,11 @@ export class StringDirective implements IDirective {
 		return totalSize;
 	}
 
-	private encodeData(directive: ScalarToken, strings: string[]): number[] {
+	private encodeData(directive: ScalarToken, strings: string[], context: DirectiveContext): number[] {
 		const outputBytes: number[] = [];
 
 		for (const str of strings) {
-			const chars = stringToBytes(str, `.${directive.value}:`);
+			const chars = this.runtime.evaluator.stringBytes(str, `.${directive.value}:`, context, directive);
 
 			switch (this.format) {
 				case "TEXT":

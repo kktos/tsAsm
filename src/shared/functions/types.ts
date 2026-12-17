@@ -26,6 +26,8 @@ export class FunctionRef {
 export type FunctionCaller = (fn: FunctionRef, args: SymbolValue[]) => SymbolValue | null;
 
 /** `allowForwardRef`: pass 1, where something defined later isn't known yet (`null`) rather than an error. */
+export type CharacterConverter = <T>(value: T) => T | number;
+
 export type FunctionHandler = (
 	stack: EvaluationStack,
 	token: Token,
@@ -34,6 +36,7 @@ export type FunctionHandler = (
 	resolver?: SymbolResolver,
 	allowForwardRef?: boolean,
 	call?: FunctionCaller,
+	convertCharacter?: CharacterConverter,
 ) => void;
 
 export interface IFunctionDef {

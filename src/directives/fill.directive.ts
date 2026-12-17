@@ -66,7 +66,7 @@ export class FillDirective implements IDirective {
 		const bytes = Array.from({ length: count }, () => byteValue);
 		const addr = context.PC.value;
 		if (struct && values) this.writeValues(bytes, struct, values.tokens, 0, { ...context, addr });
-		else if (struct && count > 0) this.writeDefaults(bytes, struct, 0, addr);
+		else if (struct && count > 0) this.writeDefaults(bytes, struct, 0, { ...context, addr });
 
 		if (count > 0) {
 			context.emitbytes(bytes);
@@ -97,7 +97,7 @@ export class FillDirective implements IDirective {
 			index++;
 		}
 		if (stride === 0) return;
-		for (; index < array.length; index++) this.writeDefaults(bytes, array.element, arrayOffset + index * stride, context.addr);
+		for (; index < array.length; index++) this.writeDefaults(bytes, array.element, arrayOffset + index * stride, context);
 	}
 
 	/**
@@ -106,7 +106,8 @@ export class FillDirective implements IDirective {
 	 */
 	private count(directive: ScalarToken, countTokens: Token[], context: DirectiveContext): { count: number | null; struct?: StructLayout } {
 		const value = this.runtime.evaluator.evaluate(countTokens, { ...context, allowStructArray: true });
-		if (!(value instanceof StructType || value instanceof StructArrayType)) return { count: this.runtime.evaluator.asNumber(notRelocatable(value)) };
+		if (!(value instanceof StructType || value instanceof StructArrayType))
+			return { count: this.runtime.evaluator.asNumber(notRelocatable(value), context, countTokens[0]) };
 		const label = this.runtime.lineLabel(directive);
 		if (label) this.runtime.symbolTable.setStruct(label, value);
 		return { count: StructType.sizeOf(value), struct: value };
@@ -148,7 +149,7 @@ export class FillDirective implements IDirective {
 			let fieldBytes: number[];
 			try {
 				const value = this.runtime.evaluator.evaluate(valueTokens, context);
-				fieldBytes = this.fieldBytes(struct, field, value, at, context.addr + offset);
+				fieldBytes = this.fieldBytes(struct, field, value, at, context.addr + offset, context);
 			} catch (e) {
 				// A value that doesn't fit, or isn't a number: located at it, not at the statement.
 				throw e instanceof AsmError || !(e instanceof Error) ? e : AsmError.at(e.message, at);
@@ -157,14 +158,14 @@ export class FillDirective implements IDirective {
 				bytes[offset + index] = byte;
 			});
 		}
-		this.writeDefaults(bytes, struct, elementOffset, context.addr, given);
+		this.writeDefaults(bytes, struct, elementOffset, context, given);
 	}
 
-	private writeDefaults(bytes: number[], layout: StructLayout, elementOffset: number, addr: number, given?: ReadonlySet<string>) {
+	private writeDefaults(bytes: number[], layout: StructLayout, elementOffset: number, context: InitializerContext, given?: ReadonlySet<string>) {
 		if (StructType.sizeOf(layout) === 0) return;
 		if (layout instanceof StructArrayType) {
 			const stride = StructType.sizeOf(layout.element);
-			for (let index = 0; index < layout.length; index++) this.writeDefaults(bytes, layout.element, elementOffset + index * stride, addr);
+			for (let index = 0; index < layout.length; index++) this.writeDefaults(bytes, layout.element, elementOffset + index * stride, context);
 			return;
 		}
 		if (StructType.kindOf(layout) === "union") return;
@@ -173,7 +174,7 @@ export class FillDirective implements IDirective {
 			if (field.unionGroup !== undefined || given?.has(field.name)) continue;
 			const offset = elementOffset + field.offset;
 			if (field.kind === "struct") {
-				this.writeDefaults(bytes, field.layout, offset, addr);
+				this.writeDefaults(bytes, field.layout, offset, context);
 				continue;
 			}
 			const { defaultValue } = field;
@@ -183,7 +184,9 @@ export class FillDirective implements IDirective {
 				continue;
 			}
 			const fieldBytes =
-				"bytes" in defaultValue ? defaultValue.bytes : this.fieldBytes(layout, field, defaultValue.value, defaultValue.at, addr + offset);
+				"bytes" in defaultValue
+					? defaultValue.bytes
+					: this.fieldBytes(layout, field, defaultValue.value, defaultValue.at, context.addr + offset, context);
 			fieldBytes.forEach((byte, index) => {
 				bytes[offset + index] = byte;
 			});
@@ -191,18 +194,25 @@ export class FillDirective implements IDirective {
 	}
 
 	/** The bytes of `value` in `field`, written at `addr`: a relocatable address in a number field gets its fixup. */
-	private fieldBytes(struct: StructType, field: Exclude<StructField, { kind: "struct" }>, value: SymbolValue, at: Token, addr: number): number[] {
+	private fieldBytes(
+		struct: StructType,
+		field: Exclude<StructField, { kind: "struct" }>,
+		value: SymbolValue,
+		at: Token,
+		addr: number,
+		context: DirectiveContext,
+	): number[] {
 		const description = `Field '${field.name}' of ${StructType.nameOf(struct)}:`;
 		const endianness = this.getEndianness();
 
 		if (field.kind === "number") {
 			if (value instanceof RelocValue) return relocatableElement(this.runtime.linker, value, { size: field.size, endianness, addr }, description, at);
-			const number = this.runtime.evaluator.asNumber(value) as number;
+			const number = this.runtime.evaluator.asNumber(value, context, at) as number;
 			assertFitsInBytes(number, field.size, description);
 			return elementBytes(number, field.size, endianness);
 		}
 
-		return fieldByteSequence(this.runtime.evaluator, value, field.size, description, at);
+		return fieldByteSequence(this.runtime.evaluator, value, field.size, description, at, context);
 	}
 
 	private assertValidCount(count: number | null, directive: ScalarToken) {
