@@ -1,9 +1,31 @@
-import type { RelocValue } from "../assembler/reloc-value.class";
+import type { ExpressionEvaluator } from "../assembler/expression";
+import { notRelocatable, RelocValue } from "../assembler/reloc-value.class";
+import type { SymbolValue } from "../assembler/symbol.class";
 import type { Endianness } from "../cpu/cpuhandler.interface";
 import type { Linker } from "../linker/linker.class";
 import type { Token } from "../shared/lexer/lexer.class";
 import { AsmError } from "../utils/error.utils";
 import { assertFitsInBytes } from "../utils/number.utils";
+import { stringToBytes } from "../utils/string.utils";
+
+/** The leading bytes of a `.res` field, supplied by a string or an array. */
+export function fieldByteSequence(evaluator: ExpressionEvaluator, value: SymbolValue, size: number, description: string, at: Token): number[] {
+	let bytes: number[];
+	if (typeof value === "string") {
+		bytes = stringToBytes(value, description);
+	} else if (Array.isArray(value)) {
+		bytes = value.map((element) => {
+			const byte = evaluator.asNumber(notRelocatable(element)) as number;
+			assertFitsInBytes(byte, 1, description);
+			return byte;
+		});
+	} else {
+		const shown = value instanceof RelocValue ? String(value) : JSON.stringify(value);
+		throw AsmError.at(`${description} it is ${size} bytes, given by a string or an array of bytes: ${shown} is neither.`, at);
+	}
+	if (bytes.length > size) throw AsmError.at(`${description} ${bytes.length} bytes don't fit in its ${size}.`, at);
+	return bytes;
+}
 
 /** The bytes of a number of `size` bytes, in the CPU's byte order. */
 export function elementBytes(value: number, size: number, endianness: Endianness): number[] {

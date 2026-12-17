@@ -10,7 +10,7 @@
 
 import { blankComments } from "./comments";
 
-export type BlockKind = "macro" | "proc" | "function" | "namespace" | "if" | "loop" | "struct" | "enum" | "define" | "hex" | "segment";
+export type BlockKind = "macro" | "proc" | "function" | "namespace" | "if" | "loop" | "struct" | "enum" | "define" | "hex" | "segment" | "initializer";
 
 /** A line and a column, from 1. */
 export interface Position {
@@ -120,14 +120,13 @@ export function scanBlocks(source: string): Block[] {
 		}
 	};
 	/** Skips the tokens up to the `}` matching one just read, and gives the position after it. */
-	const skipBraces = (): Position => {
+	const skipBraces = (): Position | undefined => {
 		let depth = 1;
 		while (i < tokens.length) {
 			const token = tokens[i++] as Token;
 			if (token.type === "{") depth++;
 			else if (token.type === "}" && --depth === 0) return { line: token.line, column: token.endColumn };
 		}
-		return endOfFile();
 	};
 	/** Skips the lines up to one starting with `.end`, and gives the position after it: a raw block's end. */
 	const skipToEndLine = (): Position | undefined => {
@@ -228,8 +227,20 @@ export function scanBlocks(source: string): Block[] {
 				const marker = block("segment", operands[0]);
 				marker.closed = true;
 				// Its braces are its definition, `{ start: $0800 }`, not code.
-				marker.end = braced ? skipBraces() : statementEnd;
+				marker.end = braced ? (skipBraces() ?? endOfFile()) : statementEnd;
 				return braced;
+			}
+			case "RES":
+			case "DS":
+			case "FILL": {
+				if (!braced) return false;
+				const end = skipBraces();
+				if (!end || end.line !== start.line) {
+					const initializer = block("initializer");
+					initializer.end = end ?? endOfFile();
+					initializer.closed = end !== undefined;
+				}
+				return true;
 			}
 			case "DEFINE":
 			case "HEX": {
@@ -238,7 +249,7 @@ export function scanBlocks(source: string): Block[] {
 				// The raw text starts after the name and its format: `.define table AS JSON`.
 				const headLength = directive === "HEX" ? 0 : operands[1]?.text.toUpperCase() === "AS" ? 3 : 1;
 				if (braced) {
-					raw.end = skipBraces();
+					raw.end = skipBraces() ?? endOfFile();
 					raw.closed = true;
 					return true;
 				}

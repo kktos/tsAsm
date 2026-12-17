@@ -430,14 +430,17 @@ Inside a YAML or JSON block, numbers follow that format's syntax: write `0xAA`, 
 
 ```as
 .struct Sprite
-    x     .byte         ; 0
+    x     .byte 10      ; offset 0, default 10
     y     .byte         ; 1
     tile  .word         ; 2
-    name  .res 8        ; 4
+    name  .res 8, "NPC" ; offset 4, default name
 .end
 
-player: .res Sprite     ; 12 bytes here: player is a Sprite
-hero: .res Sprite { x: 10, name: "HERO" }   ; its fields' values, 0 elsewhere
+player: .res Sprite     ; 12 bytes, with x set to 10 and name initialized
+hero: .res Sprite {
+    x: 20,
+    name: "HERO",
+}, $FF
 enemy = $0300 as Sprite ; no bytes: a Sprite at $0300
 
     lda player.tile, x  ; player + 2
@@ -447,16 +450,16 @@ enemy = $0300 as Sprite ; no bytes: a Sprite at $0300
     .res .size(Sprite) * 4
 ```
 
-- **A field** is a name, as written, then its size: `.byte` / `.db` (1), `.word` / `.dw` (2), `.long` / `.dl` (4), or `.res` / `.ds` / `.fill <count>`. The colon is optional, as a label's. A field without a name is padding: `.res 2` alone moves the next offsets. Anything else is an error: `.word 3` (`.word in a struct takes no operand, it is 2 bytes: .res <count> reserves more.`, as `.word 3` in data writes a 3), a value after the count (`.res 2, $FF`), another directive (`.org can't be in a struct: …`), a line without a size, a name twice. A `.res` count is known where the struct is: a symbol defined after it is an error. A field can't be a struct yet: `.res .size(Point)` reserves its bytes.
+- **A field** is a name, as written, then its size: `.byte` / `.db` (1), `.word` / `.dw` (2), `.long` / `.dl` (4), or `.res` / `.ds` / `.fill <count>`. The colon is optional, as a label's. A field without a name is padding: `.res 2` alone moves the next offsets. A named `.byte`, `.word` or `.long` field (including aliases) can take one default expression, as in `x .byte 10`. A named `.res`, `.ds` or `.fill` field takes a default after its count, as in `name .res 8, "NPC"`. A string or array supplies the leading bytes, and any remaining bytes take the instance filler. A numeric default, as in `flags .res 4, $FF`, repeats that byte across the field. Default expressions must be known where the struct is defined. The declaration emits no bytes, and padding fields take no default. Other directives, fields without a size and duplicate names are errors. A `.res` count is known where the struct is: a symbol defined after it is an error. A field can't be a struct yet: `.res .size(Point)` reserves its bytes.
 - **The struct** is a constant of its scope, an object of its fields' offsets: `Sprite.tile` is 2, `.has(Sprite, "tile")` is 1, the symbol file writes it as an object. The names are as written: `Sprite.TILE` is `'TILE' is not a field of struct Sprite: its fields are x, y, tile, name.` `.size(Sprite)` is its size, 12: a field can be named `size`.
 - **An instance** is a symbol whose value is an address and which has a struct: `player.tile` is its address and the field's offset, `.size(player)` its struct's size. Elsewhere it's the address, as any symbol.
-    - `.res Sprite` reserves the struct's size, filled as any `.res` (`.res Sprite, $FF`), and makes the label on its line an instance.
-    - `.res Sprite { x: 10, name: "HERO" }` gives fields their values, by name, on the line of the `.res`; the fields not given and the padding take the filler, after the values: `.res Sprite { x: 10 }, $FF`. `.ds` and `.fill` take them too. A `.byte`, `.word` or `.long` field takes a number that fits in it, in the CPU's byte order, as `.db`, `.dw`, `.dl` write it (`{ x: 256 }` is an error), a relocatable address with its fixup, a one-character string its code. A `.res <count>` field takes a string or an array of bytes, the filler after them: `{ name: [1, 2, 3] }`; more bytes than the field's are an error, and so is a number. A name that isn't a field, a field given twice, a `{` after the filler (`.res Sprite, $FF { … }`) or not closed on its line are errors, and so are values for a count that isn't a struct (`.res 4 { x: 1 }`).
+    - `.res Sprite` reserves the struct's size, writes field defaults, and makes the label on its line an instance. Fields without defaults and padding use the fill byte (`.res Sprite, $FF`), which is zero by default.
+    - `.res Sprite { x: 10, name: "HERO" }` gives fields their values by name. Open `{` on the directive’s line. Initializers and their expressions can span multiple lines, commas separate fields, and a trailing comma is optional. An explicit initializer overrides the entire field default, even when it supplies fewer bytes. Padding, fields with neither a value nor a default, and unused bytes in a `.res <count>` field take the filler. Give it on the same line as the closing `}`, as in `.res Sprite { x: 10 }, $FF`. `.ds` and `.fill` take them too. A `.byte`, `.word` or `.long` field takes a number that fits in it, in the CPU's byte order, as `.db`, `.dw`, `.dl` write it (`{ x: 256 }` is an error), a relocatable address with its fixup, a one-character string its code. A `.res <count>` field takes a string or an array of bytes, the filler after them: `{ name: [1, 2, 3] }`; more bytes than the field's are an error, and so is a number. A name that isn't a field, a field given twice, a `{` after the filler (`.res Sprite, $FF { … }`) or a missing `}` are errors, and so are values for a count that isn't a struct (`.res 4 { x: 1 }`).
     - `= <address> as Sprite`, `.equ` and `.let` too, make one at an address, without bytes: zero page, I/O. The struct is defined before. The value is an address: `p = "ab" as Sprite` is an error, and so are values, as there are no bytes for them (`p = $80 as Sprite { x: 1 }`). An assignment without `as` makes it no instance again.
     - A macro parameter whose argument is an instance is one: `clear p`, with `sta spr.x` in the body.
     - In a relocatable segment, `player.tile` is relocatable too: the label's offset plus the field's.
 
-Later: arrays of structs (`sprites[2].tile`), nested structs (`player.pos.x`), `.union`, values in `{ }` over several lines, a field's default value in the struct (`x .byte 10`).
+Later: arrays of structs (`sprites[2].tile`), nested structs (`player.pos.x`), and `.union`.
 
 ## Conditional assembly
 

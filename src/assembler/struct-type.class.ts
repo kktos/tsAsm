@@ -1,8 +1,17 @@
+import type { Token } from "../shared/lexer/lexer.class";
+import type { RelocValue } from "./reloc-value.class";
+
 /**
  * A field of a struct: its offset and its size. A number is a `.byte`, `.word` or `.long` field, which takes a number;
- * bytes a `.res <count>` one, which takes a string or an array of bytes.
+ * bytes a `.res <count>` one, with a byte sequence or a repeated byte as its default.
  */
-export type StructField = { readonly name: string; readonly offset: number; readonly size: number; readonly kind: "number" | "bytes" };
+export type StructField = {
+	readonly name: string;
+	readonly offset: number;
+	readonly size: number;
+	readonly kind: "number" | "bytes";
+	readonly defaultValue?: { readonly value: number | RelocValue; readonly at: Token } | { readonly bytes: readonly number[] } | { readonly fill: number };
+};
 
 /**
  * A `.struct`: its fields' offsets, read as an object's fields (`Sprite.tile`), and its size (`.size(Sprite)`).
@@ -29,6 +38,11 @@ export class StructType {
 	/** How many bytes it takes: its fields' sizes added up. */
 	static sizeOf(struct: StructType): number {
 		return struct.#size;
+	}
+
+	/** The fields in declaration order. */
+	static fieldsOf(struct: StructType): Iterable<StructField> {
+		return struct.#fields.values();
 	}
 
 	/** The offset of `field`, as written: an error naming the struct's fields if it has none of that name. */

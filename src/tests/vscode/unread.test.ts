@@ -84,6 +84,10 @@ describe("VS Code code not read", () => {
 	x .byte
 	y .byte
 }
+p: .res Point {
+	x: 1,
+	y: 2,
+}
 	lda #Sprite.tile + Point.y
 `;
 		expect(runs(indexOf(main))).toEqual([]);

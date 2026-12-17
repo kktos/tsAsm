@@ -67,7 +67,7 @@ interface Fields {
 	opensComment: boolean;
 }
 
-const BODY_KINDS = new Set<Block["kind"]>(["macro", "proc", "function", "if", "loop", "struct"]);
+const BODY_KINDS = new Set<Block["kind"]>(["macro", "proc", "function", "if", "loop", "struct", "initializer"]);
 const RAW_KINDS = new Set<Block["kind"]>(["define", "hex", "segment", "enum"]);
 
 /** `source` laid out in columns. */
@@ -87,11 +87,15 @@ export function formatSource(source: string, options: FormatOptions, isStatement
 			return text;
 		}
 		if (raw.has(line)) return text;
-		const { depth, structField } = layouts[index]!;
+		const { depth, structField, initializerValue } = layouts[index]!;
 		const fields = splitFields(body, (word) => !structField && isStatement(word.replace(/\..*$/, "").toUpperCase(), line));
 		if (!fields) return text;
 		if (fields.opensComment) inComment = true;
 		if (fields.label === undefined && fields.opcode === undefined) return text;
+		if (initializerValue) {
+			if (!options.indentBlocks) return text;
+			return padTo("", options.opcodeColumn + depth * options.tabSize, options) + body.trimStart() + cr;
+		}
 		return layout(fields, options.indentBlocks ? depth : 0, options, options.indentBlocks && structField) + cr;
 	});
 	const result = formatted.join("\n");
@@ -99,17 +103,19 @@ export function formatSource(source: string, options: FormatOptions, isStatement
 }
 
 /** Each line's enclosing block depth and whether it contains a struct field. */
-function lineLayouts(lines: string[], blocks: Block[]): { depth: number; structField: boolean }[] {
-	const layouts = lines.map(() => ({ depth: 0, structField: false }));
+function lineLayouts(lines: string[], blocks: Block[]): { depth: number; structField: boolean; initializerValue: boolean }[] {
+	const layouts = lines.map(() => ({ depth: 0, structField: false, initializerValue: false }));
 	for (const block of blocks) {
 		if (!BODY_KINDS.has(block.kind)) continue;
 		const struct = block.kind === "struct";
 		const first = (block.openingBrace?.line ?? block.start.line) + 1;
-		const closesAfterField = struct && block.openingBrace && !lines[block.end.line - 1]?.trimStart().startsWith("}");
+		const initializer = block.kind === "initializer";
+		const closesAfterField = (initializer || (struct && block.openingBrace)) && !lines[block.end.line - 1]?.trimStart().startsWith("}");
 		const last = block.closed && !closesAfterField ? block.end.line - 1 : block.end.line;
 		for (const info of layouts.slice(first - 1, last)) {
 			info.depth++;
 			if (struct) info.structField = true;
+			if (initializer) info.initializerValue = true;
 		}
 		for (const branch of block.branches ?? []) layouts[branch.line - 1]!.depth--;
 	}

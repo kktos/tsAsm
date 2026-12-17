@@ -189,13 +189,18 @@ ${SPRITE}
 			[".struct\n    a .byte\n.end", "A struct needs a name."],
 			['.struct S "x"\n.end', `Unexpected '"x"' after the struct's name.`],
 			[".struct S\n    a .byte\n    a .word\n.end", "Field 'a' is defined twice in struct S."],
-			[".struct S\n    a .word 3\n.end", ".word in a struct takes no operand, it is 2 bytes: .res <count> reserves more."],
-			[".struct S\n    a .byte 1\n.end", ".byte in a struct takes no operand, it is 1 byte: .res <count> reserves more."],
+			[".struct S\n    .word 3\n.end", "A default value needs a named struct field."],
+			[".struct S\n    a .byte 256\n.end", "Field 'a' of S: 256 doesn't fit in a byte"],
+			[".struct S\n    a .word later\n.end\nlater:", "Undefined symbol 'LATER'."],
 			[".struct S\n    a\n.end", "The field 'a' has no size: a field is .byte, .word, .long or .res <count>."],
 			[".struct S\n    a .org $1000\n.end", ".org can't be in a struct: a field is .byte, .word, .long or .res <count>."],
 			['.struct S\n    a .text "ab"\n.end', ".text can't be in a struct: a field is .byte, .word, .long or .res <count>."],
 			[".struct S\n    a .res\n.end", ".res in a struct needs a count of bytes."],
-			[".struct S\n    a .res 2, $FF\n.end", ".res in a struct takes a count only: a field has no value."],
+			[".struct S\n    .res 2, $FF\n.end", "A default value needs a named struct field."],
+			[".struct S\n    a .res 2,\n.end", "Missing the default value of field 'a'."],
+			[".struct S\n    a .res 2, [1, 2, 3]\n.end", "Field 'a' of S: 3 bytes don't fit in its 2."],
+			[".struct S\n    a .res 2, 256\n.end", "Field 'a' of S: 256 doesn't fit in a byte"],
+			[".struct S\n    a .res 2, [256]\n.end", "Field 'a' of S: 256 doesn't fit in a byte"],
 			[".struct S\n    a .res -1\n.end", ".res count: -1 isn't a whole number of bytes (0 or more)."],
 			[".struct S\n    a .res N\n.end\nN = 2", "Undefined symbol 'N'."],
 			[".struct P\n    a .byte\n.end\n.struct S\n    p .res P\n.end", "A field can't be a struct yet: write .res .size(P) to reserve its bytes."],
@@ -208,10 +213,92 @@ ${SPRITE}
 			const source = `
 .struct S
     a .byte
-    b .word 3
+    b .word $10000
 .end
 `;
 			expect(() => bytesOf(source)).toThrow(expect.objectContaining({ location: expect.objectContaining({ line: 4, column: 13 }) }));
+		});
+	});
+
+	describe("field defaults", () => {
+		it("defaults reserved fields to a byte sequence or a repeated byte", () => {
+			const source = `
+.const initial = "OK"
+.struct S
+    title .res .min(3, 5), initial
+    table .ds 3, [1, 2]
+    flags .fill 2, $ff
+          .res 1
+.end
+p: .res S
+q: .res S { title: "X", flags: [] }, $ee
+r: .res S, $dd
+`;
+			expect(bytesOf(source)).toEqual([
+				0x4f, 0x4b, 0, 1, 2, 0, 0xff, 0xff, 0, 0x58, 0xee, 0xee, 1, 2, 0xee, 0xee, 0xee, 0xee, 0x4f, 0x4b, 0xdd, 1, 2, 0xdd, 0xff, 0xff, 0xdd,
+			]);
+		});
+
+		it("uses explicit values first, then defaults, then the filler", () => {
+			const source = `
+.const initial = 10
+.struct S
+    x .byte initial
+    w .word $1234
+    l .long $12345678
+    a .db "A"
+    b .dw 0
+    c .dl -1
+      .res 1
+    other .byte
+.end
+p: .res S
+q: .ds S { x: 0 }, $ff
+r: .fill S {}, $ee
+`;
+			const defaults = [10, 0x34, 0x12, 0x78, 0x56, 0x34, 0x12, 0x41, 0, 0, 255, 255, 255, 255];
+			expect(bytesOf(source)).toEqual([...defaults, 0, 0, 0, ...defaults.slice(1), 0xff, 0xff, ...defaults, 0xee, 0xee]);
+		});
+
+		it("resolves defaults in the declaration's scope and encodes them in the CPU's byte order", () => {
+			const assembler = new Assembler(new Cpu6809Handler(), new MockFileHandler(), {
+				segments: [{ name: "CODE", start: 0x1000, size: 0, resizable: true }],
+				logger: new Logger({ sink: new MemorySink(), enabled: false }),
+			});
+			const source = `
+.namespace data
+    .const initial = $1234
+    .struct S
+        w .word initial
+    .end
+.end namespace
+.const initial = $5678
+p: .res data::S
+`;
+			expect(assembler.assemble(source)[0]?.data).toEqual([0x12, 0x34]);
+		});
+
+		it("adds a fixup for each use of a relocatable default and skips overridden defaults", () => {
+			const assembler = new Assembler(new Cpu6502Handler(), new MockFileHandler(), { logger: new Logger({ sink: new MemorySink(), enabled: false }) });
+			const segments = assembler.assemble(`
+.segment CODE { reloc: true }
+.segment CODE
+    nop
+target: nop
+.struct S
+    p .word target
+.end
+    .res S
+    .res S { p: 0 }
+    .res S
+`);
+			expect(segments[0]).toMatchObject({
+				data: [0xea, 0xea, 1, 0, 0, 0, 1, 0],
+				relocs: [
+					{ offset: 2, size: 2, shift: 0, segment: "CODE", targetOffset: 1 },
+					{ offset: 6, size: 2, shift: 0, segment: "CODE", targetOffset: 1 },
+				],
+			});
 		});
 	});
 
@@ -508,6 +595,35 @@ p:  .res S { ptr: p, lo: <p }
 		});
 	});
 
+	describe("multiline initializers", () => {
+		it.each(["res", "ds", "fill"])("reads expressions, arrays, comments and the fill byte with .%s", (directive) => {
+			const source = `
+${SPRITE}
+.if 1 {
+    p: .${directive} Sprite {
+        x: 1 +
+           2,
+
+        ; The array can also span lines.
+        name: [
+            4,
+            5
+        ],
+    }, $ff }
+    .byte Sprite.name
+`;
+			expect(bytesOf(source)).toEqual([3, 0xff, 0xff, 0xff, 4, 5, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 4]);
+		});
+
+		it("accepts a trailing comma on a single line too", () => {
+			expect(bytesOf(`${SPRITE}\np: .res Sprite { x: 1, }`)).toEqual([1, ...Array(11).fill(0)]);
+		});
+
+		it("requires commas between fields", () => {
+			expect(() => bytesOf(`${SPRITE}\np: .res Sprite {\n    x: 1\n    y: 2\n}`)).toThrow(/Invalid expression format/);
+		});
+	});
+
 	describe("errors in an instance's values", () => {
 		it.each([
 			[`${SPRITE}\np: .res Sprite { X: 5 }`, "'X' is not a field of struct Sprite: its fields are x, y, tile, name."],
@@ -520,13 +636,14 @@ p:  .res S { ptr: p, lo: <p }
 			[`${SPRITE}\np: .res Sprite { name: [1, 256] }`, "Field 'name' of Sprite: 256 doesn't fit in a byte (-128..255)."],
 			[`${SPRITE}\np: .res Sprite { x 1 }`, "Expected a field's name and a colon, as 'x: 10', at 'x'."],
 			[`${SPRITE}\np: .res Sprite { x: }`, "Missing the value of field 'x'."],
-			[`${SPRITE}\np: .res Sprite { x: 1, }`, "Missing a field's value after ','."],
 			[`${SPRITE}\np: .res Sprite { , x: 1 }`, "Missing a field's value before ','."],
+			[`${SPRITE}\np: .res Sprite { x: 1,, }`, "Missing a field's value before ','."],
 			[`${SPRITE}\np: .res Sprite, $FF { x: 1 }`, "The fields' values come before the filler: .RES <struct> { … }, <filler>."],
 			[`${SPRITE}\np: .res Sprite { x: 1 } $FF`, "Unexpected '$FF' after the fields' values."],
 			[`${SPRITE}\np: .res Sprite { x: 1 }, $FF { }`, "Unexpected '{' after the filler."],
 			[`${SPRITE}\np: .res Sprite { x: { } }`, "Unexpected '{' in the fields' values."],
-			[`${SPRITE}\np: .res Sprite {\n    x: 1\n}`, "'{' isn't closed on its line: the fields' values are on the line of the struct."],
+			[`${SPRITE}\np: .res Sprite {\n    x: 1\n`, "Missing '}' after the struct's field values."],
+			[`${SPRITE}\np: .res Sprite {\n    x: 1,\n} $FF`, "Unexpected '$FF' after the fields' values."],
 			[`p: .res 4 { x: 1 }`, "Values in { } are a struct's fields: .RES 4 reserves no struct."],
 			[
 				`${SPRITE}\np = $300 as Sprite { x: 1 }`,

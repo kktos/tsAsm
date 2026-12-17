@@ -126,6 +126,14 @@ nop
 `);
 	});
 
+	it("indents multiline instance values and aligns the closing brace with the opcode column", () => {
+		const source = ".if 1 {\np: .ds Sprite {\nx: 1,\nname: [2, 3],\n}, $ff\n}";
+		const formatted =
+			"        .if     1 {\np:          .ds     Sprite {\n                x: 1,\n                name: [2, 3],\n            }, $ff\n        }";
+		expect(format(source)).toBe(formatted);
+		expect(format(formatted)).toBe(formatted);
+	});
+
 	it("indents struct fields below the header and aligns their size directives", () => {
 		const source = `.struct Sprite
 lda .word

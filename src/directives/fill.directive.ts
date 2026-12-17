@@ -6,9 +6,8 @@ import type { ScalarToken, Token } from "../shared/lexer/lexer.class";
 import { AsmError } from "../utils/error.utils";
 import { getHex } from "../utils/hex.util";
 import { assertFitsInBytes } from "../utils/number.utils";
-import { stringToBytes } from "../utils/string.utils";
 import { findTopLevelComma, tokenText } from "../utils/token.utils";
-import { elementBytes, relocatableElement } from "./data-element";
+import { elementBytes, fieldByteSequence, relocatableElement } from "./data-element";
 import type { DirectiveContext, DirectiveRuntime, IDirective } from "./directive.interface";
 
 /** The arguments of a `.res`: its count, its filler after a comma, and the values of its struct's fields in `{ }` after the count. */
@@ -66,7 +65,7 @@ export class FillDirective implements IDirective {
 			const bytes = Array.from({ length: count }, () => byteValue);
 			// Emitting moves the PC past the bytes: list them where they start.
 			const addr = context.PC.value;
-			if (values && struct) this.writeFields(bytes, struct, values.tokens, { ...context, addr });
+			if (struct) this.writeFields(bytes, struct, values?.tokens ?? [], { ...context, addr });
 			context.emitbytes(bytes);
 
 			this.runtime.lister.directiveWithBytes({
@@ -92,8 +91,7 @@ export class FillDirective implements IDirective {
 	}
 
 	/**
-	 * Writes the values of `{ x: 10, name: "HERO" }` into `bytes`, the struct's, at their fields' offsets: a number field
-	 * takes a number, in the CPU's byte order, a `.res` field a string or an array of bytes, the filler after them.
+	 * Writes explicit values and defaults at their field offsets. The filler covers padding and any remaining bytes.
 	 */
 	private writeFields(bytes: number[], struct: StructType, tokens: Token[], context: DirectiveContext & { addr: number }) {
 		const given = new Set<string>();
@@ -116,7 +114,22 @@ export class FillDirective implements IDirective {
 				// A value that doesn't fit, or isn't a number: located at it, not at the statement.
 				throw e instanceof AsmError || !(e instanceof Error) ? e : AsmError.at(e.message, at);
 			}
-			bytes.splice(field.offset, fieldBytes.length, ...fieldBytes);
+			fieldBytes.forEach((byte, index) => {
+				bytes[field.offset + index] = byte;
+			});
+		}
+		for (const field of StructType.fieldsOf(struct)) {
+			const { defaultValue, offset } = field;
+			if (!defaultValue || given.has(field.name)) continue;
+			if ("fill" in defaultValue) {
+				bytes.fill(defaultValue.fill, offset, offset + field.size);
+				continue;
+			}
+			const fieldBytes =
+				"bytes" in defaultValue ? defaultValue.bytes : this.fieldBytes(struct, field, defaultValue.value, defaultValue.at, context.addr + offset);
+			fieldBytes.forEach((byte, index) => {
+				bytes[offset + index] = byte;
+			});
 		}
 	}
 
@@ -132,21 +145,7 @@ export class FillDirective implements IDirective {
 			return elementBytes(number, field.size, endianness);
 		}
 
-		const fieldBytes = this.bytesValue(value, description, field.size, at);
-		if (fieldBytes.length > field.size) throw AsmError.at(`${description} ${fieldBytes.length} bytes don't fit in its ${field.size}.`, at);
-		return fieldBytes;
-	}
-
-	/** A `.res` field's value: a string, its characters, or an array of bytes. */
-	private bytesValue(value: SymbolValue, description: string, size: number, at: Token): number[] {
-		if (typeof value === "string") return stringToBytes(value, description);
-		if (!Array.isArray(value))
-			throw AsmError.at(`${description} it is ${size} bytes, given by a string or an array of bytes: ${shownValue(value)} is neither.`, at);
-		return value.map((element) => {
-			const byte = this.runtime.evaluator.asNumber(notRelocatable(element)) as number;
-			assertFitsInBytes(byte, 1, description);
-			return byte;
-		});
+		return fieldByteSequence(this.runtime.evaluator, value, field.size, description, at);
 	}
 
 	private assertValidCount(count: number | null, directive: ScalarToken) {
@@ -159,8 +158,7 @@ export class FillDirective implements IDirective {
 	}
 
 	/**
-	 * The count, then the values of the struct's fields in `{ }`, on the line (`.res Sprite { x: 10 }`), then the filler
-	 * after a comma: `.res 4, $FF`, `.res Sprite { x: 10 }, $FF`.
+	 * The count, optional field values opening on the directive's line, and an optional filler on the closing brace's line.
 	 */
 	private readArguments(directive: ScalarToken): FillArguments {
 		const parser = this.runtime.parser;
@@ -175,27 +173,32 @@ export class FillDirective implements IDirective {
 		parser.advance();
 
 		const valueTokens: Token[] = [];
+		let close: Token;
 		while (true) {
 			const token = parser.peek();
-			if (!token || token.type === "EOF" || token.line !== directive.line)
-				throw AsmError.at("'{' isn't closed on its line: the fields' values are on the line of the struct.", brace);
+			if (!token || token.type === "EOF") throw AsmError.at("Missing '}' after the struct's field values.", brace);
 			parser.advance();
-			if (token.type === "RBRACE") break;
+			if (token.type === "RBRACE") {
+				close = token;
+				break;
+			}
 			if (token.type === "LBRACE") throw AsmError.at("Unexpected '{' in the fields' values.", token);
 			valueTokens.push(token);
 		}
 
-		const after = parser.getInstructionTokens(directive);
+		const after = parser.getInstructionTokens(close);
 		const next = parser.peek();
-		const extra = after[0]?.type === "COMMA" ? undefined : (after[0] ?? (next?.line === directive.line && next.type !== "EOF" ? next : undefined));
-		if (extra) throw AsmError.at(`Unexpected '${tokenText(extra)}' after the fields' values.`, extra);
-		if (next?.line === directive.line && next.type === "LBRACE") throw AsmError.at(`Unexpected '${tokenText(next)}' after the filler.`, next);
+		if (after[0] && after[0].type !== "COMMA") throw AsmError.at(`Unexpected '${tokenText(after[0])}' after the fields' values.`, after[0]);
+		if (next?.line === close.line && next.type === "LBRACE") {
+			const where = after.length ? "the filler" : "the fields' values";
+			throw AsmError.at(`Unexpected '{' after ${where}.`, next);
+		}
 
 		return { countTokens, fillerTokens: after.length ? after.slice(1) : null, values: { brace, tokens: valueTokens } };
 	}
 }
 
-/** The fields' values in `{ }`, `name: value` separated by commas. */
+/** The fields' values in `{ }`, `name: value` separated by commas with an optional trailing comma. */
 function fieldValues(tokens: Token[]): { nameToken: Token; name: string; valueTokens: Token[] }[] {
 	const entries: { nameToken: Token; name: string; valueTokens: Token[] }[] = [];
 	let rest = tokens;
@@ -211,14 +214,8 @@ function fieldValues(tokens: Token[]): { nameToken: Token; name: string; valueTo
 		entries.push({ nameToken, name, valueTokens });
 		if (comma === -1) break;
 		rest = rest.slice(comma + 1);
-		if (rest.length === 0) throw AsmError.at("Missing a field's value after ','.", tokens[tokens.length - 1] as Token);
 	}
 	return entries;
-}
-
-/** A value, for a message: a relocatable one as `CODE+$0002`, an object as JSON. */
-function shownValue(value: SymbolValue): string {
-	return value instanceof RelocValue ? `${value}` : JSON.stringify(value);
 }
 
 /** The tokens as written, for a message. */
