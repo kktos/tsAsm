@@ -632,11 +632,19 @@ export class PASymbolTable {
 	}
 
 	enumValues(name: string): SymbolValue[] | undefined {
+		const scope = this.completedEnumScope(name);
+		return scope && Array.from(scope.values(), (member) => member.value);
+	}
+
+	enumSize(name: string): number | undefined {
+		return this.completedEnumScope(name)?.size;
+	}
+
+	private completedEnumScope(name: string): Map<string, PASymbol> | undefined {
 		const key = name.toUpperCase();
 		const owner = this.namespaceOwners.get(key);
 		if (owner?.kind !== "enum" || !owner.complete) return undefined;
-		const scope = this.symbols.get(key);
-		return scope && Array.from(scope.values(), (member) => member.value);
+		return this.symbols.get(key);
 	}
 
 	/**

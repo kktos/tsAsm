@@ -121,6 +121,18 @@ start:\tinit\t$10
 		expect(logs).toEqual(["0 files not formatted, 2 files formatted."]);
 	});
 
+	it("checks and formats fields in a struct with a brace on the next line", () => {
+		write(".editorconfig", `[*]\n${KEYS}`);
+		const source = "\t\t.struct\tPoint\n\t\t{\nx .byte\ny .word\n\t\t}\n";
+		write("src/main.asm", source);
+		expect(fmt({ check: true })).toBe(1);
+		expect(logs).toContain("src/main.asm:3: not formatted");
+		expect(read("src/main.asm")).toBe(source);
+		expect(fmt()).toBe(0);
+		expect(read("src/main.asm")).toBe("\t\t.struct\tPoint\n\t\t{\n\t\t\tx\t\t.byte\n\t\t\ty\t\t.word\n\t\t}\n");
+		expect(fmt({ check: true })).toBe(0);
+	});
+
 	it("keeps a file's line endings and byte order mark, and its date when nothing changes", () => {
 		write(".editorconfig", `[*]\n${KEYS}`);
 		write("src/main.asm", '﻿.include "macros.inc"\r\n lda #0\r\n');

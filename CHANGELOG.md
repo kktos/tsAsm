@@ -1,5 +1,15 @@
 # tsAsm — changelog
 
+## 2.5.0
+
+- Extended `.size()` to count declared enum members. For example, `.size(Color)` counts each member, including members that share a value, and returns `0` for an empty enum.
+- With block indentation enabled, `tsasm fmt` and the VS Code formatter indent field names one level below `.struct` and align their size directives in a separate column.
+
+## 2.4.0
+
+- Double-quoted strings now support `${expression}` interpolation, including in emitted text and linker `.output` filenames. For example, `.text "Score: ${40 + 2}"` emits `Score: 42`.
+- VS Code highlights expressions inside interpolated strings.
+
 ## 2.3.0
 
 - Added `.min()` and `.max()` for one or more numeric arguments, a single non-empty array of numbers, or a single non-empty enum by name.

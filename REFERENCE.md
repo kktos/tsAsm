@@ -235,6 +235,8 @@ Numbering starts at 0 and continues at the previous member's value plus 1. Expli
 
 The first `.enum` or `.namespace` declaration owns the name, regardless of case. An enum name can be declared only once, and only its declaration can define members. Use qualified names such as `Color::red` to read members from outside the declaration.
 
+`.size(Color)` returns the number of declared members, 5 in this example. Members that share a value each count once. An empty enum has size 0.
+
 ## Program counter and segments
 
 `*` and `.pc` give the current address.
@@ -920,8 +922,8 @@ A call is the dot, the name and the `(` glued: `.len("AB")`. `.len ("AB")` and `
       <td>The address of the label with that name</td>
     </tr>
     <tr>
-      <td><code>.size(&lt;struct&gt;)</code></td>
-      <td>A <a href="#structs">struct</a>'s size, or an instance's: <code>.size(Sprite)</code>, <code>.size(player)</code></td>
+      <td><code>.size(&lt;struct, instance, or enum&gt;)</code></td>
+      <td>The byte size of a <a href="#structs">struct</a> or instance (<code>.size(Sprite)</code>, <code>.size(player)</code>), or the number of declared <a href="#enums">enum</a> members (<code>.size(Color)</code>).</td>
     </tr>
     <tr>
       <td><code>.has(&lt;object&gt;, &lt;key&gt;)</code></td>

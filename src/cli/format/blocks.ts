@@ -25,7 +25,7 @@ export interface Block {
 	/** Where its name is, `nameEnd` after its last char. */
 	nameStart?: Position;
 	nameEnd?: Position;
-	/** Where a braced enum's body opens, which can be below its header. */
+	/** Where a braced enum or struct opens, which can be below its header. */
 	openingBrace?: Position;
 	/** Where its directive is. */
 	start: Position;
@@ -262,8 +262,8 @@ export function scanBlocks(source: string): Block[] {
 		const named = kind === "macro" || kind === "proc" || kind === "function" || kind === "struct" || kind === "enum";
 		const declaration = block(kind, named ? operands[0] : undefined);
 		let openingBrace = braced ? terminator : undefined;
-		// The enum parser accepts an opening brace after the header's line break.
-		if (kind === "enum" && terminator?.type === "newline") {
+		const isDataBlock = kind === "enum" || kind === "struct";
+		if (isDataBlock && terminator?.type === "newline") {
 			let next = i;
 			while (tokens[next]?.type === "newline") next++;
 			const token = tokens[next];
@@ -272,7 +272,7 @@ export function scanBlocks(source: string): Block[] {
 				i = next + 1;
 			}
 		}
-		if (kind === "enum" && openingBrace) declaration.openingBrace = { line: openingBrace.line, column: openingBrace.column };
+		if (isDataBlock && openingBrace) declaration.openingBrace = { line: openingBrace.line, column: openingBrace.column };
 		open.push({ block: declaration, closer: openingBrace ? "brace" : "end" });
 		return openingBrace !== undefined;
 	}
