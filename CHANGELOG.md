@@ -2,7 +2,7 @@
 
 ## 2.6.0
 
-- **PR pending** (TODO 4.7) — Struct fields could only occupy consecutive storage. _Added named unions and anonymous inline unions inside structs. Members share an address, and each union accepts one selected initializer member._
+- **#276** (TODO 4.7) — Struct fields could only occupy consecutive storage. _Added named unions and anonymous inline unions inside structs. Members share an address, and each union accepts one selected initializer member._
 
 - **#275** (TODO 4.7) — Struct arrays could only repeat their type’s defaults. _Added positional field initializers for individual elements in standalone and embedded arrays. Empty element blocks, omitted trailing elements and unspecified fields keep their defaults._
 
