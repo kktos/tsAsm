@@ -67,7 +67,7 @@ interface Fields {
 	opensComment: boolean;
 }
 
-const BODY_KINDS = new Set<Block["kind"]>(["macro", "proc", "function", "if", "loop", "struct", "initializer"]);
+const BODY_KINDS = new Set<Block["kind"]>(["macro", "proc", "function", "if", "loop", "struct", "union", "initializer"]);
 const RAW_KINDS = new Set<Block["kind"]>(["define", "hex", "segment", "enum"]);
 
 /** `source` laid out in columns. */
@@ -107,7 +107,7 @@ function lineLayouts(lines: string[], blocks: Block[]): { depth: number; structF
 	const layouts = lines.map(() => ({ depth: 0, structField: false, initializerValue: false }));
 	for (const block of blocks) {
 		if (!BODY_KINDS.has(block.kind)) continue;
-		const struct = block.kind === "struct";
+		const struct = block.kind === "struct" || block.kind === "union";
 		const first = (block.openingBrace?.line ?? block.start.line) + 1;
 		const initializer = block.kind === "initializer";
 		const closesAfterField = (initializer || (struct && block.openingBrace)) && !lines[block.end.line - 1]?.trimStart().startsWith("}");

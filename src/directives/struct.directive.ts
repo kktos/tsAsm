@@ -8,7 +8,7 @@ import type { ILister } from "../helpers/lister.class";
 import type { ScalarToken, Token } from "../shared/lexer/lexer.class";
 import { AsmError } from "../utils/error.utils";
 import { assertFitsInBytes } from "../utils/number.utils";
-import { findTopLevelComma, nestingDelta, tokenText, tokensByLine } from "../utils/token.utils";
+import { findTopLevelComma, nestingDelta, tokenText } from "../utils/token.utils";
 import { checkRelocatableElement, fieldByteSequence } from "./data-element";
 import type { DirectiveContext, IDirective } from "./directive.interface";
 
@@ -18,6 +18,7 @@ const FIXED_SIZES: Record<string, number> = { BYTE: 1, DB: 1, WORD: 2, DW: 2, LO
 const RESERVE = new Set(["RES", "DS", "FILL"]);
 
 const FIELD_KINDS = "a field is .byte, .word, .long or .res <count>";
+type LayoutKind = ReturnType<typeof StructType.kindOf>;
 
 /**
  * `.struct <name>` … `.end`: a type, its fields' offsets computed from their sizes. `Sprite.tile` is a field's offset,
@@ -41,10 +42,11 @@ export class StructDirective implements IDirective {
 	}
 
 	private define(directive: ScalarToken, context: DirectiveContext) {
-		const nameToken = this.structName(directive);
+		const kind = directive.value === "UNION" ? "union" : "struct";
+		const nameToken = this.typeName(directive, kind);
 		const name = (nameToken.raw as string | undefined) ?? nameToken.value;
 		const body = this.assembler.parser.getDirectiveBlockTokens(directive.value);
-		const struct = this.build(name, body, context);
+		const struct = this.build(name, kind, body, context);
 
 		const symbolTable = this.assembler.symbolTable;
 		if (this.assembler.pass === 1)
@@ -55,37 +57,58 @@ export class StructDirective implements IDirective {
 	}
 
 	/** The struct's name, on the directive's line: a word on the next line is the body's. */
-	private structName(directive: ScalarToken): ScalarToken {
+	private typeName(directive: ScalarToken, kind: LayoutKind): ScalarToken {
 		const token = this.assembler.parser.peek();
-		if (!token || token.type === "EOF" || token.line !== directive.line) throw AsmError.at("A struct needs a name.", directive);
-		if (token.type !== "IDENTIFIER") throw AsmError.at("A struct needs a name.", token);
+		if (!token || token.type === "EOF" || token.line !== directive.line) throw AsmError.at(`A ${kind} needs a name.`, directive);
+		if (token.type !== "IDENTIFIER") throw AsmError.at(`A ${kind} needs a name.`, token);
 		this.assembler.parser.advance();
 		const [extra] = this.assembler.parser.getInstructionTokens(directive);
-		if (extra) throw AsmError.at(`Unexpected '${tokenText(extra)}' after the struct's name.`, extra);
+		if (extra) throw AsmError.at(`Unexpected '${tokenText(extra)}' after the ${kind}'s name.`, extra);
 		return token as ScalarToken;
 	}
 
-	/** The struct of the body's fields, one per line: its offsets one after the other, from 0. */
-	private build(name: string, body: Token[], context: DirectiveContext): StructType {
+	/** Struct fields are consecutive. Union fields all start at offset zero. */
+	private build(name: string, kind: LayoutKind, body: Token[], context: DirectiveContext): StructType {
 		const fields: StructField[] = [];
 		const seen = new Set<string>();
-		let offset = 0;
+		let size = 0;
+		const addField = (field: StructField, at: Token) => {
+			if (seen.has(field.name)) throw AsmError.at(`Field '${field.name}' is defined twice in ${kind} ${name}.`, at);
+			seen.add(field.name);
+			fields.push(field);
+		};
 
-		for (const line of tokensByLine(body)) {
-			const { name: fieldName, ...field } = this.field(name, line, context);
-			if (fieldName !== undefined) {
-				if (seen.has(fieldName)) throw AsmError.at(`Field '${fieldName}' is defined twice in struct ${name}.`, line[0] as Token);
-				seen.add(fieldName);
-				fields.push({ name: fieldName, offset, ...field });
+		let start = 0;
+		while (start < body.length) {
+			const at = body[start] as Token;
+			if (at.type === "DOT" && body[start + 1]?.type === "IDENTIFIER" && body[start + 1]?.value === "UNION") {
+				if (kind === "union") throw AsmError.at("An inline union is only allowed in a struct.", at);
+				const open = body[start + 2];
+				if (open?.type !== "LBRACE") throw AsmError.at("An inline union needs a braced body.", at);
+				let close = start + 3;
+				while (close < body.length && body[close]?.type !== "RBRACE") close++;
+				if (close === body.length) throw AsmError.at("Missing '}' after the inline union's members.", open);
+				const next = body[close + 1];
+				if (next && next.line === body[close]?.line) throw AsmError.at(`Unexpected '${tokenText(next)}' after the inline union.`, next);
+				const inline = this.build(name, "union", body.slice(start + 3, close), context);
+				for (const field of StructType.fieldsOf(inline)) addField({ ...field, offset: size, unionGroup: start }, at);
+				size += StructType.sizeOf(inline);
+				start = close + 1;
+				continue;
 			}
-			offset += field.size;
+			let end = start + 1;
+			while (body[end]?.line === at.line) end++;
+			const { name: fieldName, ...field } = this.field(name, kind, body.slice(start, end), context);
+			if (fieldName !== undefined) addField({ name: fieldName, offset: kind === "union" ? 0 : size, ...field }, at);
+			size = kind === "union" ? Math.max(size, field.size) : size + field.size;
+			start = end;
 		}
 
-		return new StructType(name, fields, offset);
+		return new StructType(name, fields, size, kind);
 	}
 
 	/** A line of the body: an optional name, and a directive giving its size and any default. */
-	private field(structName: string, line: Token[], context: DirectiveContext): StructFieldData & { name?: string } {
+	private field(typeName: string, layoutKind: LayoutKind, line: Token[], context: DirectiveContext): StructFieldData & { name?: string } {
 		const first = line[0] as Token;
 		const hasName = first.type === "IDENTIFIER" || first.type === "LABEL";
 		const name = hasName ? ((first.raw as string | undefined) ?? (first.value as string)) : undefined;
@@ -93,7 +116,8 @@ export class StructDirective implements IDirective {
 		const directive = line[hasName ? 2 : 1];
 
 		if (!dot) throw AsmError.at(`The field '${name}' has no size: ${FIELD_KINDS}.`, first);
-		if (dot.type !== "DOT" || directive?.type !== "IDENTIFIER") throw AsmError.at(`Unexpected '${tokenText(dot)}' in a struct: ${FIELD_KINDS}.`, dot);
+		if (dot.type !== "DOT" || directive?.type !== "IDENTIFIER")
+			throw AsmError.at(`Unexpected '${tokenText(dot)}' in a ${layoutKind}: ${FIELD_KINDS}.`, dot);
 
 		const kind = directive.value as string;
 		const operand = line.slice(hasName ? 3 : 2);
@@ -103,14 +127,16 @@ export class StructDirective implements IDirective {
 		if (fixed !== undefined) {
 			const [at] = operand;
 			if (!at) return { name, size: fixed, kind: "number" };
+			if (layoutKind === "union") throw AsmError.at("A union member cannot declare a default value.", at);
 			if (name === undefined) throw AsmError.at("A default value needs a named struct field.", at);
-			const description = `Field '${name}' of ${structName}:`;
+			const description = `Field '${name}' of ${typeName}:`;
 			const defaultValue = this.readDefault(operand, fixed, "number", description, at, context);
 			return { name, size: fixed, kind: "number", defaultValue };
 		}
 
-		if (!RESERVE.has(kind)) throw AsmError.at(`${written} can't be in a struct: ${FIELD_KINDS}.`, directive);
+		if (!RESERVE.has(kind)) throw AsmError.at(`${written} can't be in a ${layoutKind}: ${FIELD_KINDS}.`, directive);
 		const commaIndex = findTopLevelComma(operand);
+		if (layoutKind === "union" && commaIndex !== -1) throw AsmError.at("A union member cannot declare a default value.", operand[commaIndex] as Token);
 		const countTokens = commaIndex === -1 ? operand : operand.slice(0, commaIndex);
 		const count = this.readReservation(written, directive, countTokens, context);
 		if (typeof count !== "number") {
@@ -125,7 +151,7 @@ export class StructDirective implements IDirective {
 		const defaultTokens = operand.slice(commaIndex + 1);
 		const [at] = defaultTokens;
 		if (!at) throw AsmError.at(`Missing the default value of field '${name}'.`, comma);
-		const description = `Field '${name}' of ${structName}:`;
+		const description = `Field '${name}' of ${typeName}:`;
 		const defaultValue = this.readDefault(defaultTokens, size, "bytes", description, at, context);
 		return { name, size, kind: "bytes", defaultValue };
 	}

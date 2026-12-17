@@ -133,6 +133,14 @@ start:\tinit\t$10
 		expect(fmt({ check: true })).toBe(0);
 	});
 
+	it("indents the members of an inline union within a struct", () => {
+		write(".editorconfig", `[*]\n${KEYS}`);
+		write("src/main.asm", ".struct Packet\n.union {\nlo .byte\nword .word\n}\n.end\n");
+		expect(fmt()).toBe(0);
+		expect(read("src/main.asm")).toBe("\t\t.struct\tPacket\n\t\t\t.union\t{\n\t\t\t\tlo\t\t.byte\n\t\t\t\tword\t.word\n\t\t\t}\n\t\t.end\n");
+		expect(fmt({ check: true })).toBe(0);
+	});
+
 	it("keeps a file's line endings and byte order mark, and its date when nothing changes", () => {
 		write(".editorconfig", `[*]\n${KEYS}`);
 		write("src/main.asm", '﻿.include "macros.inc"\r\n lda #0\r\n');

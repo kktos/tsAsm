@@ -523,7 +523,44 @@ hero: .res Player {
 
 Here `pos.x` is 30 and `pos.y` keeps its default of 20. The `trail` initializer sets `trail[1].y` to 40. Each level uses the same comma and trailing-comma rules. An empty block keeps all the embedded defaults. The fill byte belongs after the outer closing brace and applies throughout the instance.
 
-Later: `.union`.
+### Unions
+
+A union gives several members the same starting offset. Each member starts at offset zero within the union, and the union takes the size of its largest member or unnamed reservation. It adds no automatic alignment.
+
+```as
+.union Value
+    word .word
+    lo   .byte
+.end
+
+.struct Packet
+    kind    .byte
+    payload .res Value
+.end
+
+pkt: .res Packet { kind: 1, payload: { word: $1234 } }, $FF
+    lda pkt.payload.lo
+```
+
+A named union can use `.end` or braces. Reserve it with `.res`, `.ds` or `.fill`, give an existing address its type with `as`, or use it as an embedded field or an array element. `.size(Value)` is two bytes in this example. `pkt.payload.lo` and `pkt.payload.word` have the same address.
+
+An anonymous union uses braces and is allowed only directly inside a `.struct`. Its members are fields of the enclosing struct. Other fields follow the union’s full size, and member names must be distinct from the struct’s other names.
+
+```as
+.struct InlinePacket {
+    kind .byte
+    .union {
+        word .word
+        lo   .byte
+    }
+    checksum .byte
+}
+
+msg: .res InlinePacket { lo: $56, checksum: $20 }, $FF
+    lda msg.lo
+```
+
+Select at most one member of each union in an initializer. The optional fill byte covers the whole union if no member is selected, and any bytes the selected member leaves unwritten. For example, on a 6502 `.res Value { word: $1234 }, $FF` writes `34 12`, `.res Value { lo: $56 }, $FF` writes `56 FF`, and `.res Value, $FF` writes `FF FF`. Members cannot declare defaults directly. Selecting an embedded struct member applies that type’s defaults to its omitted fields.
 
 ## Conditional assembly
 

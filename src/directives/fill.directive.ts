@@ -117,6 +117,7 @@ export class FillDirective implements IDirective {
 	 */
 	private writeFields(bytes: number[], struct: StructType, tokens: Token[], elementOffset: number, context: InitializerContext) {
 		const given = new Set<string>();
+		const selectedUnions = new Set<number>();
 		for (const { nameToken, name, valueTokens } of fieldValues(tokens)) {
 			let field: StructField;
 			try {
@@ -125,6 +126,11 @@ export class FillDirective implements IDirective {
 				throw AsmError.at((e as Error).message, nameToken);
 			}
 			if (given.has(name)) throw AsmError.at(`Field '${name}' is given twice.`, nameToken);
+			if (StructType.kindOf(struct) === "union" && given.size > 0) throw AsmError.at("A union initializer can select only one member.", nameToken);
+			if (field.unionGroup !== undefined) {
+				if (selectedUnions.has(field.unionGroup)) throw AsmError.at("Only one member of an inline union can be initialized.", nameToken);
+				selectedUnions.add(field.unionGroup);
+			}
 			given.add(name);
 
 			const at = valueTokens[0] as Token;
@@ -161,9 +167,10 @@ export class FillDirective implements IDirective {
 			for (let index = 0; index < layout.length; index++) this.writeDefaults(bytes, layout.element, elementOffset + index * stride, addr);
 			return;
 		}
+		if (StructType.kindOf(layout) === "union") return;
 
 		for (const field of StructType.fieldsOf(layout)) {
-			if (given?.has(field.name)) continue;
+			if (field.unionGroup !== undefined || given?.has(field.name)) continue;
 			const offset = elementOffset + field.offset;
 			if (field.kind === "struct") {
 				this.writeDefaults(bytes, field.layout, offset, addr);

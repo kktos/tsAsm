@@ -22,7 +22,14 @@ export function unreadRuns(text: string, read: ReadonlySet<number>, blocks: Bloc
 	for (const block of [...blocks].sort((a, b) => a.start.line - b.start.line || a.start.column - b.start.column)) {
 		if (!known.has(block.start.line)) continue;
 		const end = block.closed ? block.end.line : lines.length;
-		if (block.kind === "struct" || block.kind === "enum" || block.kind === "define" || block.kind === "hex" || block.kind === "initializer")
+		if (
+			block.kind === "struct" ||
+			block.kind === "union" ||
+			block.kind === "enum" ||
+			block.kind === "define" ||
+			block.kind === "hex" ||
+			block.kind === "initializer"
+		)
 			for (let line = block.start.line; line <= end; line++) known.add(line);
 		else if (block.closed) known.add(block.end.line);
 		for (const branch of block.branches ?? []) known.add(branch.line);

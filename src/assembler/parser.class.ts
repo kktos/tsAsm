@@ -624,7 +624,11 @@ export class Parser {
 				}
 
 				// Entering a nested block
-				if (this.blockDirectives.has(directiveName)) {
+				const unionName = directiveName === "UNION" ? this.peek(2) : undefined;
+				// An inline union has no name. Its braces are already tracked above, as are a named union's braces.
+				const unionUsesBraces =
+					directiveName === "UNION" && (unionName?.type !== "IDENTIFIER" || unionName.line !== directive.line || this.peek(3)?.type === "LBRACE");
+				if (this.blockDirectives.has(directiveName) && !unionUsesBraces) {
 					nestingDepth++;
 
 					tokens.push(current);

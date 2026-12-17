@@ -2,7 +2,7 @@
  * blocks.ts
  *
  * * The blocks of a source, read from its text as the parser reads them: `.macro`, `.proc`, `.function`, `.if`,
- *   `.repeat`, `.for`, `.struct`, `.enum` up to their `.end` or in `{ }`, `.namespace` up to `.end namespace`, the raw blocks of
+ *   `.repeat`, `.for`, `.struct`, `.union`, `.enum` up to their `.end` or in `{ }`, `.namespace` up to `.end namespace`, the raw blocks of
  *   `.define` and `.hex`, and the `.segment` selections. Their extents, which the assembly doesn't tell.
  * * From the text alone: it works while a file doesn't assemble, and for a file in no project.
  * * Without the vscode module: shared by the VS Code extension and the CLI.
@@ -10,7 +10,20 @@
 
 import { blankComments } from "./comments";
 
-export type BlockKind = "macro" | "proc" | "function" | "namespace" | "if" | "loop" | "struct" | "enum" | "define" | "hex" | "segment" | "initializer";
+export type BlockKind =
+	| "macro"
+	| "proc"
+	| "function"
+	| "namespace"
+	| "if"
+	| "loop"
+	| "struct"
+	| "union"
+	| "enum"
+	| "define"
+	| "hex"
+	| "segment"
+	| "initializer";
 
 /** A line and a column, from 1. */
 export interface Position {
@@ -25,7 +38,7 @@ export interface Block {
 	/** Where its name is, `nameEnd` after its last char. */
 	nameStart?: Position;
 	nameEnd?: Position;
-	/** Where a braced enum or struct opens, which can be below its header. */
+	/** Where a braced enum, struct or union opens, which can be below its header. */
 	openingBrace?: Position;
 	/** Where its directive is. */
 	start: Position;
@@ -92,6 +105,7 @@ const BLOCK_KINDS: Record<string, BlockKind> = {
 	FOR: "loop",
 	REPEAT: "loop",
 	STRUCT: "struct",
+	UNION: "union",
 	ENUM: "enum",
 };
 
@@ -277,10 +291,10 @@ export function scanBlocks(source: string): Block[] {
 		if (!kind) return false;
 		// `.function f(x) = x * 2` is one line.
 		if (kind === "function" && operands.some((token) => token.text.includes("="))) return false;
-		const named = kind === "macro" || kind === "proc" || kind === "function" || kind === "struct" || kind === "enum";
+		const isDataBlock = kind === "enum" || kind === "struct" || kind === "union";
+		const named = kind === "macro" || kind === "proc" || kind === "function" || isDataBlock;
 		const declaration = block(kind, named ? operands[0] : undefined);
 		let openingBrace = braced ? terminator : undefined;
-		const isDataBlock = kind === "enum" || kind === "struct";
 		if (isDataBlock && terminator?.type === "newline") {
 			let next = i;
 			while (tokens[next]?.type === "newline") next++;

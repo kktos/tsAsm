@@ -161,6 +161,8 @@ describe("VS Code grammar", () => {
 		[".namespace loader", "loader", "entity.name.namespace.tsasm"],
 		[".enum Color {", "Color", "entity.name.namespace.tsasm"],
 		[".struct Sprite", "Sprite", "entity.name.type.struct.tsasm"],
+		[".union Value", "Value", "entity.name.type.struct.tsasm"],
+		[".struct Packet {\n    .union {\n        lo .byte\n    }\n}", "union", "keyword.control.directive.tsasm"],
 		["lda hero.trail[2].x", "trail", "variable.other.property.tsasm"],
 		["lda hero.trail[2].x", "x", "variable.other.property.tsasm"],
 		["enemy = $0300 as Sprite", "as", "keyword.other.tsasm"],
