@@ -418,7 +418,7 @@ The function receives each Unicode code point as a string. Character-to-number c
 
 The map applies to string data and to single characters used as numbers, including operands, arithmetic such as `"9"-"0"`, and numeric function arguments. A string still contains its original text, so concatenation, string equality and `.len()` work on that text. String terminators and length prefixes are generated directly.
 
-`charmap` is a source-only [local option](#global-and-local-options). Every file starts with mapping disabled. A macro or function uses the map active at its definition.
+`charmap` is a source-only [local option](#global-and-local-options). The root source starts with mapping disabled. Each included file inherits the map active at its `.include` statement. It can select another map or disable mapping with `none` for subsequent statements and nested includes. When the included file ends, the includer's map resumes. A macro or function uses the map active at its definition.
 
 ## Structured data: `.define`
 
@@ -963,7 +963,7 @@ To include a source written for another assembler:
 
 **Local options**: `repeat.start`, `for.start` and `charmap`. They affect how the source assembles, so each file decides for itself:
 
-- Each file starts with the values the assembler was given, not with its includer's.
+- Each file starts with the loop option values the assembler was given. An included file inherits its includer's active `charmap`.
 - An option takes effect from the next statement on, until the end of its file: after an `.include`, the includer's values are back.
 - A macro body runs with the values of where the macro is defined, not of where it's called. An `.option` in the body lasts until the end of the call.
 - In a block, an option takes effect from the next statement, as the block runs: a `.repeat` after it, in the block, uses it.

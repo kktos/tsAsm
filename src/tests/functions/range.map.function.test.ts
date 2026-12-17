@@ -181,7 +181,7 @@ describe(".option charmap", () => {
 		expect(bytes).toEqual([1, 1, 0, 1, 0, 1, 1, 1, 0, 1, 1, 0, 1, 0, 0, 0, 0xc9, 1, 1, 1, 1, 0, 0x39]);
 	});
 
-	it("uses the map from the macro definition and restores it after an include", () => {
+	it("inherits the includer's map and uses the macro's definition map", () => {
 		const files = new MockFileHandler();
 		files.readSourceFile = (name) => {
 			files.fullpath = name;
@@ -202,7 +202,40 @@ describe(".option charmap", () => {
 			libText
 			.db "A"
 		`);
-		expect(asm.link()).toEqual([0x41, 0x43, 0x42]);
+		expect(asm.link()).toEqual([0x42, 0x43, 0x42]);
+	});
+
+	it("scopes map overrides and none to their include subtrees", () => {
+		const sources: Record<string, string> = {
+			"/branch.asm": `
+				.fn branchCode(c) = c + 2
+				.option charmap branchCode
+				.include "/leaf.asm"
+				.include "/plain.asm"
+				.db "A"
+			`,
+			"/plain.asm": `
+				.option charmap none
+				.include "/leaf.asm"
+			`,
+			"/leaf.asm": '.db "A"',
+		};
+		const files = new MockFileHandler();
+		files.readSourceFile = (name) => {
+			const source = sources[name];
+			if (source === undefined) throw new Error(`Unexpected include '${name}'.`);
+			files.fullpath = name;
+			return source;
+		};
+		const asm = new Assembler(new Cpu6502Handler(), files, { segments: [{ name: "CODE", start: 0x1000, size: 0, resizable: true }] });
+		asm.assemble(`
+			.fn mainCode(c) = c + 1
+			.option charmap mainCode
+			.include "/branch.asm"
+			.include "/leaf.asm"
+			.db "A"
+		`);
+		expect(asm.link()).toEqual([0x43, 0x41, 0x43, 0x42, 0x42]);
 	});
 
 	it("rejects an invalid encoder or byte", () => {

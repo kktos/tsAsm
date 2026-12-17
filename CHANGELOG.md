@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **TODO 1.85** — Included files started with character mapping disabled. _Each include now inherits the active `charmap`, and changes within the include apply to its nested includes until control returns to the includer._
+
 - **TODO 4.6** — Target character sets required converting each character by hand. _`.map()` now accepts strings and passes one Unicode code point at a time to its callback. The file-local `.option charmap` selects a user function for emitted strings and numeric character coercion. `.option charmap none` restores the default._
 
 ## 2.6.0

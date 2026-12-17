@@ -341,10 +341,10 @@ export class Assembler {
 	}
 
 	/**
-	 * Sets the local options to `options`, by default the ones the assembler was given, until the function it returns
-	 * puts back the ones in effect: for an included file or a macro body, see `LOCAL_OPTIONS`.
+	 * Switches to the definition's options for a macro or function. An include keeps the active charmap and
+	 * starts with the assembler's initial loop options. The returned function restores the previous options.
 	 */
-	public useLocalOptions(options: LocalOptions = this.initialOptions): () => void {
+	public useLocalOptions(options: LocalOptions = { ...this.initialOptions, charmap: this.charmap }): () => void {
 		const previous = this.localOptions();
 		this.charmap = options.charmap;
 		for (const name of LOCAL_OPTIONS) this.applyOption(name, options[name]);
