@@ -6,9 +6,8 @@ import type { ScalarToken, Token } from "../shared/lexer/lexer.class";
 import { AsmError } from "../utils/error.utils";
 import { getHex } from "../utils/hex.util";
 import { assertFitsInBytes } from "../utils/number.utils";
-import { stringToBytes } from "../utils/string.utils";
 import { findTopLevelComma, tokenText } from "../utils/token.utils";
-import { elementBytes, relocatableElement } from "./data-element";
+import { elementBytes, fieldByteSequence, relocatableElement } from "./data-element";
 import type { DirectiveContext, DirectiveRuntime, IDirective } from "./directive.interface";
 
 /** The arguments of a `.res`: its count, its filler after a comma, and the values of its struct's fields in `{ }` after the count. */
@@ -115,13 +114,22 @@ export class FillDirective implements IDirective {
 				// A value that doesn't fit, or isn't a number: located at it, not at the statement.
 				throw e instanceof AsmError || !(e instanceof Error) ? e : AsmError.at(e.message, at);
 			}
-			bytes.splice(field.offset, fieldBytes.length, ...fieldBytes);
+			fieldBytes.forEach((byte, index) => {
+				bytes[field.offset + index] = byte;
+			});
 		}
 		for (const field of StructType.fieldsOf(struct)) {
-			if (!field.defaultValue || given.has(field.name)) continue;
-			const { value, at } = field.defaultValue;
-			const fieldBytes = this.fieldBytes(struct, field, value, at, context.addr + field.offset);
-			bytes.splice(field.offset, fieldBytes.length, ...fieldBytes);
+			const { defaultValue, offset } = field;
+			if (!defaultValue || given.has(field.name)) continue;
+			if ("fill" in defaultValue) {
+				bytes.fill(defaultValue.fill, offset, offset + field.size);
+				continue;
+			}
+			const fieldBytes =
+				"bytes" in defaultValue ? defaultValue.bytes : this.fieldBytes(struct, field, defaultValue.value, defaultValue.at, context.addr + offset);
+			fieldBytes.forEach((byte, index) => {
+				bytes[offset + index] = byte;
+			});
 		}
 	}
 
@@ -137,21 +145,7 @@ export class FillDirective implements IDirective {
 			return elementBytes(number, field.size, endianness);
 		}
 
-		const fieldBytes = this.bytesValue(value, description, field.size, at);
-		if (fieldBytes.length > field.size) throw AsmError.at(`${description} ${fieldBytes.length} bytes don't fit in its ${field.size}.`, at);
-		return fieldBytes;
-	}
-
-	/** A `.res` field's value: a string, its characters, or an array of bytes. */
-	private bytesValue(value: SymbolValue, description: string, size: number, at: Token): number[] {
-		if (typeof value === "string") return stringToBytes(value, description);
-		if (!Array.isArray(value))
-			throw AsmError.at(`${description} it is ${size} bytes, given by a string or an array of bytes: ${shownValue(value)} is neither.`, at);
-		return value.map((element) => {
-			const byte = this.runtime.evaluator.asNumber(notRelocatable(element)) as number;
-			assertFitsInBytes(byte, 1, description);
-			return byte;
-		});
+		return fieldByteSequence(this.runtime.evaluator, value, field.size, description, at);
 	}
 
 	private assertValidCount(count: number | null, directive: ScalarToken) {
@@ -219,11 +213,6 @@ function fieldValues(tokens: Token[]): { nameToken: Token; name: string; valueTo
 		if (rest.length === 0) throw AsmError.at("Missing a field's value after ','.", tokens[tokens.length - 1] as Token);
 	}
 	return entries;
-}
-
-/** A value, for a message: a relocatable one as `CODE+$0002`, an object as JSON. */
-function shownValue(value: SymbolValue): string {
-	return value instanceof RelocValue ? `${value}` : JSON.stringify(value);
 }
 
 /** The tokens as written, for a message. */

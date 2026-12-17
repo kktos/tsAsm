@@ -8,8 +8,8 @@ import type { ILister } from "../helpers/lister.class";
 import type { ScalarToken, Token } from "../shared/lexer/lexer.class";
 import { AsmError } from "../utils/error.utils";
 import { assertFitsInBytes } from "../utils/number.utils";
-import { tokenText, tokensByLine } from "../utils/token.utils";
-import { checkRelocatableElement } from "./data-element";
+import { findTopLevelComma, tokenText, tokensByLine } from "../utils/token.utils";
+import { checkRelocatableElement, fieldByteSequence } from "./data-element";
 import type { DirectiveContext, IDirective } from "./directive.interface";
 
 /** The fields of a fixed size, by their directive. */
@@ -105,26 +105,47 @@ export class StructDirective implements IDirective {
 			if (!at) return { name, size: fixed, kind: "number" };
 			if (name === undefined) throw AsmError.at("A default value needs a named struct field.", at);
 			const description = `Field '${name}' of ${structName}:`;
-			const defaultValue = this.readDefault(operand, fixed, description, at, context);
+			const defaultValue = this.readDefault(operand, fixed, "number", description, at, context);
 			return { name, size: fixed, kind: "number", defaultValue };
 		}
 
 		if (!RESERVE.has(kind)) throw AsmError.at(`${written} can't be in a struct: ${FIELD_KINDS}.`, directive);
-		return { name, size: this.count(written, directive, operand, context), kind: "bytes" };
+		const commaIndex = findTopLevelComma(operand);
+		const countTokens = commaIndex === -1 ? operand : operand.slice(0, commaIndex);
+		const size = this.count(written, directive, countTokens, context);
+		if (commaIndex === -1) return { name, size, kind: "bytes" };
+
+		const comma = operand[commaIndex] as Token;
+		if (name === undefined) throw AsmError.at("A default value needs a named struct field.", comma);
+		const defaultTokens = operand.slice(commaIndex + 1);
+		const [at] = defaultTokens;
+		if (!at) throw AsmError.at(`Missing the default value of field '${name}'.`, comma);
+		const description = `Field '${name}' of ${structName}:`;
+		const defaultValue = this.readDefault(defaultTokens, size, "bytes", description, at, context);
+		return { name, size, kind: "bytes", defaultValue };
 	}
 
 	/** Resolve defaults in the declaration's scope and validate them even if every instance overrides them. */
-	private readDefault(tokens: Token[], size: number, description: string, at: Token, context: DirectiveContext) {
+	private readDefault(tokens: Token[], size: number, kind: StructField["kind"], description: string, at: Token, context: DirectiveContext) {
 		try {
-			const value = this.assembler.expressionEvaluator.evaluateOperand(tokens, { ...context, allowForwardRef: false });
+			const evaluator = this.assembler.expressionEvaluator;
+			const value = evaluator.evaluate(tokens, { ...context, allowForwardRef: false });
 			if (value === null) throw new Error(`${description} its default must be known where the struct is defined.`);
+			if (kind === "bytes") {
+				if (typeof value === "number") {
+					assertFitsInBytes(value, 1, description);
+					return { fill: value & 0xff };
+				}
+				return { bytes: fieldByteSequence(evaluator, value, size, description, at) };
+			}
 			if (value instanceof RelocValue) {
 				checkRelocatableElement(value, size, description, at);
 				if (value.byteShift === undefined) assertFitsInBytes(value.offset, size, description);
-			} else {
-				assertFitsInBytes(value, size, description);
+				return { value, at };
 			}
-			return { value, at };
+			const number = evaluator.asNumber(value) as number;
+			assertFitsInBytes(number, size, description);
+			return { value: number, at };
 		} catch (e) {
 			throw e instanceof AsmError || !(e instanceof Error) ? e : AsmError.at(e.message, at);
 		}
@@ -133,9 +154,6 @@ export class StructDirective implements IDirective {
 	/** The byte count of a `.res` field: known where the struct is, as its offsets are. */
 	private count(written: string, directive: Token, operand: Token[], context: DirectiveContext): number {
 		if (operand.length === 0) throw AsmError.at(`${written} in a struct needs a count of bytes.`, directive);
-		const comma = operand.find((token) => token.type === "COMMA");
-		if (comma) throw AsmError.at(`${written} in a struct takes a count only: a field has no value.`, comma);
-
 		const value = this.assembler.expressionEvaluator.evaluate(operand, { ...context, allowForwardRef: false });
 		if (value instanceof StructType)
 			throw AsmError.at(`A field can't be a struct yet: write ${written} .size(${StructType.nameOf(value)}) to reserve its bytes.`, operand[0] as Token);

@@ -3,14 +3,14 @@ import type { RelocValue } from "./reloc-value.class";
 
 /**
  * A field of a struct: its offset and its size. A number is a `.byte`, `.word` or `.long` field, which takes a number;
- * bytes a `.res <count>` one, which takes a string or an array of bytes.
+ * bytes a `.res <count>` one, with a byte sequence or a repeated byte as its default.
  */
 export type StructField = {
 	readonly name: string;
 	readonly offset: number;
 	readonly size: number;
 	readonly kind: "number" | "bytes";
-	readonly defaultValue?: { readonly value: number | RelocValue; readonly at: Token };
+	readonly defaultValue?: { readonly value: number | RelocValue; readonly at: Token } | { readonly bytes: readonly number[] } | { readonly fill: number };
 };
 
 /**

@@ -196,7 +196,11 @@ ${SPRITE}
 			[".struct S\n    a .org $1000\n.end", ".org can't be in a struct: a field is .byte, .word, .long or .res <count>."],
 			['.struct S\n    a .text "ab"\n.end', ".text can't be in a struct: a field is .byte, .word, .long or .res <count>."],
 			[".struct S\n    a .res\n.end", ".res in a struct needs a count of bytes."],
-			[".struct S\n    a .res 2, $FF\n.end", ".res in a struct takes a count only: a field has no value."],
+			[".struct S\n    .res 2, $FF\n.end", "A default value needs a named struct field."],
+			[".struct S\n    a .res 2,\n.end", "Missing the default value of field 'a'."],
+			[".struct S\n    a .res 2, [1, 2, 3]\n.end", "Field 'a' of S: 3 bytes don't fit in its 2."],
+			[".struct S\n    a .res 2, 256\n.end", "Field 'a' of S: 256 doesn't fit in a byte"],
+			[".struct S\n    a .res 2, [256]\n.end", "Field 'a' of S: 256 doesn't fit in a byte"],
 			[".struct S\n    a .res -1\n.end", ".res count: -1 isn't a whole number of bytes (0 or more)."],
 			[".struct S\n    a .res N\n.end\nN = 2", "Undefined symbol 'N'."],
 			[".struct P\n    a .byte\n.end\n.struct S\n    p .res P\n.end", "A field can't be a struct yet: write .res .size(P) to reserve its bytes."],
@@ -217,6 +221,24 @@ ${SPRITE}
 	});
 
 	describe("field defaults", () => {
+		it("defaults reserved fields to a byte sequence or a repeated byte", () => {
+			const source = `
+.const initial = "OK"
+.struct S
+    title .res .min(3, 5), initial
+    table .ds 3, [1, 2]
+    flags .fill 2, $ff
+          .res 1
+.end
+p: .res S
+q: .res S { title: "X", flags: [] }, $ee
+r: .res S, $dd
+`;
+			expect(bytesOf(source)).toEqual([
+				0x4f, 0x4b, 0, 1, 2, 0, 0xff, 0xff, 0, 0x58, 0xee, 0xee, 1, 2, 0xee, 0xee, 0xee, 0xee, 0x4f, 0x4b, 0xdd, 1, 2, 0xdd, 0xff, 0xff, 0xdd,
+			]);
+		});
+
 		it("uses explicit values first, then defaults, then the filler", () => {
 			const source = `
 .const initial = 10
