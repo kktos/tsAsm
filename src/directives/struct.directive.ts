@@ -2,7 +2,7 @@ import type { ExpressionEvaluator } from "../assembler/expression";
 import type { EvaluationContext } from "../assembler/expression.types";
 import type { Assembler } from "../assembler/polyasm";
 import { RelocValue } from "../assembler/reloc-value.class";
-import { StructArrayType, type StructField, type StructLayout, StructType } from "../assembler/struct-type.class";
+import { StructArrayType, type StructField, type StructFieldData, type StructLayout, StructType } from "../assembler/struct-type.class";
 import type { SymbolValue } from "../assembler/symbol.class";
 import type { ILister } from "../helpers/lister.class";
 import type { ScalarToken, Token } from "../shared/lexer/lexer.class";
@@ -85,7 +85,7 @@ export class StructDirective implements IDirective {
 	}
 
 	/** A line of the body: an optional name, and a directive giving its size and any default. */
-	private field(structName: string, line: Token[], context: DirectiveContext): Omit<StructField, "offset" | "name"> & { name?: string } {
+	private field(structName: string, line: Token[], context: DirectiveContext): StructFieldData & { name?: string } {
 		const first = line[0] as Token;
 		const hasName = first.type === "IDENTIFIER" || first.type === "LABEL";
 		const name = hasName ? ((first.raw as string | undefined) ?? (first.value as string)) : undefined;
@@ -112,7 +112,12 @@ export class StructDirective implements IDirective {
 		if (!RESERVE.has(kind)) throw AsmError.at(`${written} can't be in a struct: ${FIELD_KINDS}.`, directive);
 		const commaIndex = findTopLevelComma(operand);
 		const countTokens = commaIndex === -1 ? operand : operand.slice(0, commaIndex);
-		const size = this.count(written, directive, countTokens, context);
+		const count = this.readReservation(written, directive, countTokens, context);
+		if (typeof count !== "number") {
+			if (commaIndex !== -1) throw AsmError.at("An embedded struct field takes its type's defaults.", operand[commaIndex] as Token);
+			return { name, size: StructType.sizeOf(count), kind: "struct", layout: count };
+		}
+		const size = count;
 		if (commaIndex === -1) return { name, size, kind: "bytes" };
 
 		const comma = operand[commaIndex] as Token;
@@ -126,7 +131,7 @@ export class StructDirective implements IDirective {
 	}
 
 	/** Resolve defaults in the declaration's scope and validate them even if every instance overrides them. */
-	private readDefault(tokens: Token[], size: number, kind: StructField["kind"], description: string, at: Token, context: DirectiveContext) {
+	private readDefault(tokens: Token[], size: number, kind: "number" | "bytes", description: string, at: Token, context: DirectiveContext) {
 		try {
 			const evaluator = this.assembler.expressionEvaluator;
 			const value = evaluator.evaluate(tokens, { ...context, allowForwardRef: false });
@@ -151,12 +156,11 @@ export class StructDirective implements IDirective {
 		}
 	}
 
-	/** The byte count of a `.res` field: known where the struct is, as its offsets are. */
-	private count(written: string, directive: Token, operand: Token[], context: DirectiveContext): number {
+	/** The size or layout of a field must be known where the containing struct is defined. */
+	private readReservation(written: string, directive: Token, operand: Token[], context: DirectiveContext): number | StructLayout {
 		if (operand.length === 0) throw AsmError.at(`${written} in a struct needs a count of bytes.`, directive);
-		const value = this.assembler.expressionEvaluator.evaluate(operand, { ...context, allowForwardRef: false });
-		if (value instanceof StructType)
-			throw AsmError.at(`A field can't be a struct yet: write ${written} .size(${StructType.nameOf(value)}) to reserve its bytes.`, operand[0] as Token);
+		const value = this.assembler.expressionEvaluator.evaluate(operand, { ...context, allowForwardRef: false, allowStructArray: true });
+		if (value instanceof StructType || value instanceof StructArrayType) return value;
 		if (typeof value !== "number" || !Number.isInteger(value) || value < 0)
 			throw AsmError.at(`${written} count: ${value} isn't a whole number of bytes (0 or more).`, operand[0] as Token);
 		return value;

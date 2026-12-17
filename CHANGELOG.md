@@ -2,6 +2,7 @@
 
 ## 2.6.0
 
+- **TODO 4.7** — A struct could reserve the bytes of another struct without exposing its fields. _Added embedded structs and arrays with `.res Point` and `.res Point[4]`, chained field access, and recursive defaults._
 - **TODO 4.7** — Struct instances could only be declared one at a time. _Added fixed-length struct arrays with `.res Sprite[4]` or `as Sprite[4]`, zero-based element and field access, and byte sizes for arrays and elements._
 
 ## 2.5.0

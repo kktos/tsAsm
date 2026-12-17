@@ -62,18 +62,14 @@ export class FillDirective implements IDirective {
 		if (values && !struct)
 			throw AsmError.at(`Values in { } are a struct's fields: .${directive.value} ${tokensText(countTokens)} reserves no struct.`, values.brace);
 
-		if (count !== null && count > 0) {
-			// Ensure filler value is a single byte
-			const byteValue = fillerValue & 0xff;
-			const bytes = Array.from({ length: count }, () => byteValue);
-			// Emitting moves the PC past the bytes: list them where they start.
-			const addr = context.PC.value;
-			if (struct instanceof StructArrayType) {
-				const stride = StructType.sizeOf(struct.element);
-				for (let offset = 0; offset < count; offset += stride) this.writeDefaults(bytes, struct.element, offset, addr);
-			} else if (struct) {
-				this.writeFields(bytes, struct, values?.tokens ?? [], { ...context, addr });
-			}
+		if (count === null) return;
+		const byteValue = fillerValue & 0xff;
+		const bytes = Array.from({ length: count }, () => byteValue);
+		const addr = context.PC.value;
+		if (struct instanceof StructType && values) this.writeFields(bytes, struct, values.tokens, { ...context, addr });
+		else if (struct && count > 0) this.writeDefaults(bytes, struct, 0, addr);
+
+		if (count > 0) {
 			context.emitbytes(bytes);
 
 			this.runtime.lister.directiveWithBytes({
@@ -110,6 +106,7 @@ export class FillDirective implements IDirective {
 			} catch (e) {
 				throw AsmError.at((e as Error).message, nameToken);
 			}
+			if (field.kind === "struct") throw AsmError.at(`Nested struct field '${name}' takes its type's defaults.`, nameToken);
 			if (given.has(name)) throw AsmError.at(`Field '${name}' is given twice.`, nameToken);
 			given.add(name);
 
@@ -129,17 +126,29 @@ export class FillDirective implements IDirective {
 		this.writeDefaults(bytes, struct, 0, context.addr, given);
 	}
 
-	private writeDefaults(bytes: number[], struct: StructType, elementOffset: number, addr: number, given?: ReadonlySet<string>) {
-		for (const field of StructType.fieldsOf(struct)) {
-			const { defaultValue } = field;
-			if (!defaultValue || given?.has(field.name)) continue;
+	private writeDefaults(bytes: number[], layout: StructLayout, elementOffset: number, addr: number, given?: ReadonlySet<string>) {
+		if (StructType.sizeOf(layout) === 0) return;
+		if (layout instanceof StructArrayType) {
+			const stride = StructType.sizeOf(layout.element);
+			for (let index = 0; index < layout.length; index++) this.writeDefaults(bytes, layout.element, elementOffset + index * stride, addr);
+			return;
+		}
+
+		for (const field of StructType.fieldsOf(layout)) {
+			if (given?.has(field.name)) continue;
 			const offset = elementOffset + field.offset;
+			if (field.kind === "struct") {
+				this.writeDefaults(bytes, field.layout, offset, addr);
+				continue;
+			}
+			const { defaultValue } = field;
+			if (!defaultValue) continue;
 			if ("fill" in defaultValue) {
 				bytes.fill(defaultValue.fill, offset, offset + field.size);
 				continue;
 			}
 			const fieldBytes =
-				"bytes" in defaultValue ? defaultValue.bytes : this.fieldBytes(struct, field, defaultValue.value, defaultValue.at, addr + offset);
+				"bytes" in defaultValue ? defaultValue.bytes : this.fieldBytes(layout, field, defaultValue.value, defaultValue.at, addr + offset);
 			fieldBytes.forEach((byte, index) => {
 				bytes[offset + index] = byte;
 			});
@@ -147,7 +156,7 @@ export class FillDirective implements IDirective {
 	}
 
 	/** The bytes of `value` in `field`, written at `addr`: a relocatable address in a number field gets its fixup. */
-	private fieldBytes(struct: StructType, field: StructField, value: SymbolValue, at: Token, addr: number): number[] {
+	private fieldBytes(struct: StructType, field: Exclude<StructField, { kind: "struct" }>, value: SymbolValue, at: Token, addr: number): number[] {
 		const description = `Field '${field.name}' of ${StructType.nameOf(struct)}:`;
 		const endianness = this.getEndianness();
 

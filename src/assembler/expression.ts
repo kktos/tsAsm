@@ -624,9 +624,8 @@ export class ExpressionEvaluator {
 
 				case "PROPERTY_ACCESS": {
 					const obj = stack.pop() as Record<string, SymbolValue>;
-					if (obj instanceof StructAddress) {
-						if (obj.layout instanceof StructArrayType) throw AsmError.at("Select a struct array element before accessing a field.", token);
-						stack.push(this.offsetAddress(obj.value, this.fieldOffset(obj.layout, token), token));
+					if (obj instanceof StructAddress || obj instanceof StructType) {
+						stack.push(this.structField(obj, token));
 						break;
 					}
 					// Pass 1: an object defined later isn't known yet, nor its field
@@ -640,11 +639,6 @@ export class ExpressionEvaluator {
 						break;
 					}
 					if (typeof obj !== "object" || obj === null) throw new Error("Invalid property access on a non-object value.");
-					if (obj instanceof StructType) {
-						stack.push(this.fieldOffset(obj, token));
-						break;
-					}
-
 					const property = token.value;
 					if (property && property in obj) {
 						stack.push(fieldValue(obj[property]));
@@ -1101,13 +1095,18 @@ export class ExpressionEvaluator {
 		return this.symbolTable.lookupSymbol(name);
 	}
 
-	/** The offset of the field `access` reads in `struct`, located at the field. */
-	private fieldOffset(struct: StructType, access: Token): number {
+	/** Read a field relative to the instance's address, or relative to zero when starting from a type. */
+	private structField(base: StructAddress | StructType, access: Token): SymbolValue | null {
+		const layout = base instanceof StructType ? base : base.layout;
+		if (layout instanceof StructArrayType) throw AsmError.at("Select a struct array element before accessing a field.", access);
+		let field: ReturnType<typeof StructType.fieldOf>;
 		try {
-			return StructType.offsetOf(struct, access.value as string);
+			field = StructType.fieldOf(layout, access.value as string);
 		} catch (e) {
 			throw AsmError.at((e as Error).message, access);
 		}
+		const value = this.offsetAddress(base instanceof StructType ? 0 : base.value, field.offset, access);
+		return field.kind === "struct" ? new StructAddress(value, field.layout) : value;
 	}
 
 	/** Offset an instance address without losing its relocation. */

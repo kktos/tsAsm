@@ -450,7 +450,7 @@ enemy = $0300 as Sprite ; no bytes: a Sprite at $0300
     .res .size(Sprite) * 4
 ```
 
-- **A field** is a name, as written, then its size: `.byte` / `.db` (1), `.word` / `.dw` (2), `.long` / `.dl` (4), or `.res` / `.ds` / `.fill <count>`. The colon is optional, as a label's. A field without a name is padding: `.res 2` alone moves the next offsets. A named `.byte`, `.word` or `.long` field (including aliases) can take one default expression, as in `x .byte 10`. A named `.res`, `.ds` or `.fill` field takes a default after its count, as in `name .res 8, "NPC"`. A string or array supplies the leading bytes, and any remaining bytes take the instance filler. A numeric default, as in `flags .res 4, $FF`, repeats that byte across the field. Default expressions must be known where the struct is defined. The declaration emits no bytes, and padding fields take no default. Other directives, fields without a size and duplicate names are errors. A `.res` count is known where the struct is: a symbol defined after it is an error. A field can't be a struct yet: `.res .size(Point)` reserves its bytes.
+- **A field** is a name, as written, then its size: `.byte` / `.db` (1), `.word` / `.dw` (2), `.long` / `.dl` (4), or `.res` / `.ds` / `.fill <count>`. The colon is optional, as a label's. A field without a name is padding: `.res 2` alone moves the next offsets. A named `.byte`, `.word` or `.long` field (including aliases) can take one default expression, as in `x .byte 10`. A named `.res`, `.ds` or `.fill` field takes a default after its count, as in `name .res 8, "NPC"`. A string or array supplies the leading bytes, and any remaining bytes take the instance filler. A numeric default, as in `flags .res 4, $FF`, repeats that byte across the field. Default expressions must be known where the struct is defined. The declaration emits no bytes, and padding fields take no default. Other directives, fields without a size and duplicate names are errors. A `.res` count is known where the struct is: a symbol defined after it is an error. A field can embed a type with `.res Point` or `.res Point[4]` (see [Nested structs](#nested-structs)).
 - **The struct** is a constant of its scope, an object of its fields' offsets: `Sprite.tile` is 2, `.has(Sprite, "tile")` is 1, the symbol file writes it as an object. The names are as written: `Sprite.TILE` is `'TILE' is not a field of struct Sprite: its fields are x, y, tile, name.` `.size(Sprite)` is its size, 12: a field can be named `size`.
 - **An instance** is a symbol whose value is an address and which has a struct: `player.tile` is its address and the field's offset, `.size(player)` its struct's size. Elsewhere it's the address, as any symbol.
     - `.res Sprite` reserves the struct's size, writes field defaults, and makes the label on its line an instance. Fields without defaults and padding use the fill byte (`.res Sprite, $FF`), which is zero by default.
@@ -474,7 +474,32 @@ enemies = $0300 as Sprite[4]
 - Subscripts are zero-based whole numbers. An out-of-bounds index is an error. `sprites` is the base address, `sprites[2]` is the third element’s address, and `sprites[2].tile` adds the field’s offset. In a relocatable segment those addresses remain relocatable.
 - `.size(sprites)` gives the total byte size (48 above), and `.size(sprites[2])` gives one element’s byte size (12).
 
-Later: nested structs (`player.pos.x`) and `.union`.
+### Nested structs
+
+```as
+.struct Point
+    x .word 10
+    y .word 20
+.end
+
+.struct Player
+    flags .byte
+    pos   .res Point
+    trail .res Point[4]
+.end
+
+hero: .res Player, $FF
+
+    lda hero.pos.x
+    ldy #Player.pos.y
+    lda hero.trail[2].x
+```
+
+- `.res Point`, `.ds Point` and `.fill Point` embed a previously defined struct. Use `Point[4]` to embed an array. Fields are stored consecutively with no automatic padding.
+- `hero.pos` is the embedded struct's address and `Player.pos` is its byte offset. Field paths such as `hero.pos.y` and `Player.trail[2].x` add each field and element offset to that base. `.size(hero.pos)` gives the embedded struct's size, and `.size(hero.trail)` gives the entire array's size.
+- Reserving an enclosing struct applies the embedded types' defaults to all named fields and array elements. Padding, including unnamed reservations, and any remaining bytes take the enclosing instance's fill byte. Embedded declarations take their defaults from their types.
+
+Later: explicit initializers for nested fields, and `.union`.
 
 ## Conditional assembly
 

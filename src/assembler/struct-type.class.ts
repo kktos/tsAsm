@@ -2,16 +2,23 @@ import type { Token } from "../shared/lexer/lexer.class";
 import { AsmError } from "../utils/error.utils";
 import type { RelocValue } from "./reloc-value.class";
 
-/**
- * A field of a struct: its offset and its size. A number is a `.byte`, `.word` or `.long` field, which takes a number;
- * bytes a `.res <count>` one, with a byte sequence or a repeated byte as its default.
- */
-export type StructField = {
+/** The layout of a scalar, byte sequence or embedded struct field. */
+export type StructFieldData = {
+	readonly size: number;
+} & (
+	| {
+			readonly kind: "number" | "bytes";
+			readonly defaultValue?:
+				| { readonly value: number | RelocValue; readonly at: Token }
+				| { readonly bytes: readonly number[] }
+				| { readonly fill: number };
+	  }
+	| { readonly kind: "struct"; readonly layout: StructLayout }
+);
+
+export type StructField = StructFieldData & {
 	readonly name: string;
 	readonly offset: number;
-	readonly size: number;
-	readonly kind: "number" | "bytes";
-	readonly defaultValue?: { readonly value: number | RelocValue; readonly at: Token } | { readonly bytes: readonly number[] } | { readonly fill: number };
 };
 
 /**
