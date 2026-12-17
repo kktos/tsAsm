@@ -595,6 +595,35 @@ p:  .res S { ptr: p, lo: <p }
 		});
 	});
 
+	describe("multiline initializers", () => {
+		it.each(["res", "ds", "fill"])("reads expressions, arrays, comments and the fill byte with .%s", (directive) => {
+			const source = `
+${SPRITE}
+.if 1 {
+    p: .${directive} Sprite {
+        x: 1 +
+           2,
+
+        ; The array can also span lines.
+        name: [
+            4,
+            5
+        ],
+    }, $ff }
+    .byte Sprite.name
+`;
+			expect(bytesOf(source)).toEqual([3, 0xff, 0xff, 0xff, 4, 5, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 4]);
+		});
+
+		it("accepts a trailing comma on a single line too", () => {
+			expect(bytesOf(`${SPRITE}\np: .res Sprite { x: 1, }`)).toEqual([1, ...Array(11).fill(0)]);
+		});
+
+		it("requires commas between fields", () => {
+			expect(() => bytesOf(`${SPRITE}\np: .res Sprite {\n    x: 1\n    y: 2\n}`)).toThrow(/Invalid expression format/);
+		});
+	});
+
 	describe("errors in an instance's values", () => {
 		it.each([
 			[`${SPRITE}\np: .res Sprite { X: 5 }`, "'X' is not a field of struct Sprite: its fields are x, y, tile, name."],
@@ -607,13 +636,14 @@ p:  .res S { ptr: p, lo: <p }
 			[`${SPRITE}\np: .res Sprite { name: [1, 256] }`, "Field 'name' of Sprite: 256 doesn't fit in a byte (-128..255)."],
 			[`${SPRITE}\np: .res Sprite { x 1 }`, "Expected a field's name and a colon, as 'x: 10', at 'x'."],
 			[`${SPRITE}\np: .res Sprite { x: }`, "Missing the value of field 'x'."],
-			[`${SPRITE}\np: .res Sprite { x: 1, }`, "Missing a field's value after ','."],
 			[`${SPRITE}\np: .res Sprite { , x: 1 }`, "Missing a field's value before ','."],
+			[`${SPRITE}\np: .res Sprite { x: 1,, }`, "Missing a field's value before ','."],
 			[`${SPRITE}\np: .res Sprite, $FF { x: 1 }`, "The fields' values come before the filler: .RES <struct> { … }, <filler>."],
 			[`${SPRITE}\np: .res Sprite { x: 1 } $FF`, "Unexpected '$FF' after the fields' values."],
 			[`${SPRITE}\np: .res Sprite { x: 1 }, $FF { }`, "Unexpected '{' after the filler."],
 			[`${SPRITE}\np: .res Sprite { x: { } }`, "Unexpected '{' in the fields' values."],
-			[`${SPRITE}\np: .res Sprite {\n    x: 1\n}`, "'{' isn't closed on its line: the fields' values are on the line of the struct."],
+			[`${SPRITE}\np: .res Sprite {\n    x: 1\n`, "Missing '}' after the struct's field values."],
+			[`${SPRITE}\np: .res Sprite {\n    x: 1,\n} $FF`, "Unexpected '$FF' after the fields' values."],
 			[`p: .res 4 { x: 1 }`, "Values in { } are a struct's fields: .RES 4 reserves no struct."],
 			[
 				`${SPRITE}\np = $300 as Sprite { x: 1 }`,

@@ -376,9 +376,19 @@ export function buildGrammar(cpus: readonly CPUHandler[] = Object.values(handler
 				patterns: [
 					{ include: "#comments" },
 					{
-						// `gfx::Sprite` isn't a field
-						match: String.raw`(?<!:)(${ID})[ \t]*(:)(?!:)`,
-						captures: { "1": { name: "variable.other.property.tsasm" }, "2": { name: "punctuation.separator.key-value.tsasm" } },
+						begin: String.raw`\{`,
+						end: String.raw`\}`,
+						beginCaptures: { "0": { name: "punctuation.section.block.tsasm" } },
+						endCaptures: { "0": { name: "punctuation.section.block.tsasm" } },
+						patterns: [
+							{ include: "#comments" },
+							{
+								// `gfx::Sprite` isn't a field.
+								match: String.raw`(?<!:)(${ID})[ \t]*(:)(?!:)`,
+								captures: { "1": { name: "variable.other.property.tsasm" }, "2": { name: "punctuation.separator.key-value.tsasm" } },
+							},
+							{ include: "#expression" },
+						],
 					},
 					{ include: "#expression" },
 				],

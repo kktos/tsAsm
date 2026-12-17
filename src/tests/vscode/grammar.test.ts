@@ -169,6 +169,8 @@ describe("VS Code grammar", () => {
 		['player: .res Sprite { x: 10, name: "HERO" }, $FF', "name", "variable.other.property.tsasm"],
 		["p .ds gfx::Sprite { x: 1 }", "x", "variable.other.property.tsasm"],
 		["p .ds gfx::Sprite { x: 1 }", "gfx", "entity.name.namespace.tsasm"],
+		['p .fill Sprite {\n    name: "HERO",\n}, $ff', "name", "variable.other.property.tsasm"],
+		["p .res Sprite {\n    x: 1,\n}\nnext: nop", "next", "entity.name.function.label.tsasm"],
 		["    .fill S { a: 1 } ; b: 2", "; b: 2", "comment.line.semicolon.tsasm"],
 		[".end namespace", "end", "keyword.control.directive.tsasm"],
 		[".segment BOOT { start: $0800, end: $08FF }", "BOOT", "entity.name.type.segment.tsasm"],

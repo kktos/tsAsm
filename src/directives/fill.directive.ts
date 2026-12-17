@@ -158,8 +158,7 @@ export class FillDirective implements IDirective {
 	}
 
 	/**
-	 * The count, then the values of the struct's fields in `{ }`, on the line (`.res Sprite { x: 10 }`), then the filler
-	 * after a comma: `.res 4, $FF`, `.res Sprite { x: 10 }, $FF`.
+	 * The count, optional field values opening on the directive's line, and an optional filler on the closing brace's line.
 	 */
 	private readArguments(directive: ScalarToken): FillArguments {
 		const parser = this.runtime.parser;
@@ -174,27 +173,32 @@ export class FillDirective implements IDirective {
 		parser.advance();
 
 		const valueTokens: Token[] = [];
+		let close: Token;
 		while (true) {
 			const token = parser.peek();
-			if (!token || token.type === "EOF" || token.line !== directive.line)
-				throw AsmError.at("'{' isn't closed on its line: the fields' values are on the line of the struct.", brace);
+			if (!token || token.type === "EOF") throw AsmError.at("Missing '}' after the struct's field values.", brace);
 			parser.advance();
-			if (token.type === "RBRACE") break;
+			if (token.type === "RBRACE") {
+				close = token;
+				break;
+			}
 			if (token.type === "LBRACE") throw AsmError.at("Unexpected '{' in the fields' values.", token);
 			valueTokens.push(token);
 		}
 
-		const after = parser.getInstructionTokens(directive);
+		const after = parser.getInstructionTokens(close);
 		const next = parser.peek();
-		const extra = after[0]?.type === "COMMA" ? undefined : (after[0] ?? (next?.line === directive.line && next.type !== "EOF" ? next : undefined));
-		if (extra) throw AsmError.at(`Unexpected '${tokenText(extra)}' after the fields' values.`, extra);
-		if (next?.line === directive.line && next.type === "LBRACE") throw AsmError.at(`Unexpected '${tokenText(next)}' after the filler.`, next);
+		if (after[0] && after[0].type !== "COMMA") throw AsmError.at(`Unexpected '${tokenText(after[0])}' after the fields' values.`, after[0]);
+		if (next?.line === close.line && next.type === "LBRACE") {
+			const where = after.length ? "the filler" : "the fields' values";
+			throw AsmError.at(`Unexpected '{' after ${where}.`, next);
+		}
 
 		return { countTokens, fillerTokens: after.length ? after.slice(1) : null, values: { brace, tokens: valueTokens } };
 	}
 }
 
-/** The fields' values in `{ }`, `name: value` separated by commas. */
+/** The fields' values in `{ }`, `name: value` separated by commas with an optional trailing comma. */
 function fieldValues(tokens: Token[]): { nameToken: Token; name: string; valueTokens: Token[] }[] {
 	const entries: { nameToken: Token; name: string; valueTokens: Token[] }[] = [];
 	let rest = tokens;
@@ -210,7 +214,6 @@ function fieldValues(tokens: Token[]): { nameToken: Token; name: string; valueTo
 		entries.push({ nameToken, name, valueTokens });
 		if (comma === -1) break;
 		rest = rest.slice(comma + 1);
-		if (rest.length === 0) throw AsmError.at("Missing a field's value after ','.", tokens[tokens.length - 1] as Token);
 	}
 	return entries;
 }
