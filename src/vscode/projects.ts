@@ -15,7 +15,7 @@ import type { ListingLine } from "./listing";
 import type { NamespaceDeclaration } from "./outline";
 import type { Place } from "./places";
 import { RenameError, type RenameEdit, type RenameSymbol, readText, renameProjects, renameSymbol } from "./rename";
-import { findReferences, type IndexEntry, type SymbolIndex, symbolKey } from "./symbol-index";
+import { findHighlights, findReferences, type IndexEntry, type SymbolIndex, symbolKey } from "./symbol-index";
 import { commonRuns } from "./unread";
 
 /** What a faded line's hover says. */
@@ -77,6 +77,11 @@ export class Projects implements vscode.Disposable {
 	/** The references, in every project, to what the name at `position` refers to, and its definitions with `includeDeclaration`. */
 	referencesAt(uri: vscode.Uri, position: vscode.Position, includeDeclaration: boolean): Place[] {
 		return findReferences(this.indexes.values(), this.entriesAt(uri, position), includeDeclaration);
+	}
+
+	/** The places, in the file at `uri`, of what the name at `position` refers to: its uses and its definitions. */
+	highlightsAt(uri: vscode.Uri, position: vscode.Position): Place[] {
+		return findHighlights(this.indexes.values(), this.entriesAt(uri, position), uri.fsPath);
 	}
 
 	/** The names in `file`, every project's: what the assembly made of each. */

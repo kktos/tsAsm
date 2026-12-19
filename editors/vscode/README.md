@@ -11,6 +11,7 @@ The language of the [tsAsm](https://github.com/kktos/tsAsm) assembler, for `.asm
 - **Errors and warnings** in the Problems panel: the extension assembles each project of the workspace as the CLI does, while you type.
 - **Code not assembled** is faded: an `.if` branch not taken, a macro or a function never called.
 - **Go to a definition:** Cmd+click on a name (F12) goes to where it's defined, and its hover tells what it is: a label's or a constant's value, in hex and decimal, a variable's value there, a macro's or a function's parameters.
+- **Highlights:** the cursor on a name highlights its uses and its definition in the file.
 - **Find all references:** Shift+F12 lists where a name's symbol is used, in every file of its project, and its definition.
 - **Addresses:** each line's address at its end, as an inlay hint, its bytes in its tooltip.
 - **Instructions:** a mnemonic's hover lists its forms on the current CPU, with their addressing modes, opcodes and sizes, the line's marked.

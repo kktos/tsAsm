@@ -235,9 +235,6 @@ The `.sym` file writes an instance of a struct (4.7) as any symbol: `portal = * 
 
 Since #279 a moved file takes the paths of the sources to it along, but not the project file's: moving `main.asm` breaks `input.source`, and the project stops assembling. Same for `output.linker.script`, and for the outputs' paths when a folder moves (`output.object.path`, `output.listing.path`, …). The project file is relative to itself, and moving it changes all of them. Editing the YAML keeps its comments and layout only by editing the text: `js-yaml` doesn't give a key's position, so find the value's line as the extension's `keyLine` does for the schema's errors (`src/vscode/analysis.ts`), for a block mapping and a flow one. Same style rule as #279: a path keeps its `./` and its quotes.
 
-### 4.46 VS Code: highlight a name's uses
-
-The cursor on a name highlights its other uses in the file (`registerDocumentHighlightProvider`). The symbol index has them already, as the references have: cheap.
 
 ### 4.47 VS Code: who includes a file
 
