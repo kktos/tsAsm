@@ -47,7 +47,9 @@ export class IncludeDirective implements IDirective {
 		if (typeof filename !== "string") throw new Error(".INCLUDE requires a string argument.");
 
 		const logConfigDepth = this.assembler.logger.getConfigDepth();
-		if (!this.assembler.streamManager.startNewStream(filename, false, this.runtime.includeSites(this.assembler.currentStatement ?? directive))) return;
+		const sites = this.runtime.includeSites(this.assembler.currentStatement ?? directive);
+		if (!this.assembler.streamManager.startNewStream(filename, false, sites)) return;
+		this.runtime.included?.(this.assembler.streamManager.currentFilepath, sites);
 		const restoreOptions = this.assembler.useLocalOptions();
 		this.assembler.parser.pushTokenStream({
 			file: this.assembler.streamManager.currentFilepath,

@@ -250,6 +250,8 @@ To show a line's listing, pass `onListing`. Pass 2 calls it for each line of the
 
 To show the code not assembled, pass `onStatement`. Pass 2 calls it for each statement it reads, with its site, located as `onEmit`'s: a line no statement starts on was skipped (an `.if` branch not taken, a macro or a function never called), unless it's part of a statement's block (an `.end`, a `.define`'s text). A statement in a loop or a macro body is told each time it's read, a function's body each time it runs.
 
+To show what includes what, pass `onInclude`. Pass 2 calls it for each `.include` that enters its file, with the `file` read, as the assembler names it (relative to the source's directory), and the directive's `site`: its file (`undefined` for the source) and line, in a macro body the line in the macro's file. A file skipped by its `.once` is not told.
+
 To use `.define` blocks, pass the data processors in the options, for example:
 
 ```ts
@@ -268,7 +270,7 @@ const assembler = new Assembler(cpu, fileHandler, {
 
 ## VS Code
 
-[editors/vscode](editors/vscode) is an extension for VS Code: syntax colouring, from the grammar and from the assembly, the projects' errors and warnings in the Problems panel, the code not assembled faded, Cmd+click on a name to go to its definition, a hover telling its value, its references, its uses highlighted in the file, each line's address, a mnemonic's forms and opcodes, the listing beside a file, completion and signature help, F2 to rename it, folding by blocks, the outline and Cmd+T, formatting in columns, and Cmd+click on the path of an `.include`, `.incbin` or `.define … from` to open its file. Its README says how to build and install it.
+[editors/vscode](editors/vscode) is an extension for VS Code: syntax colouring, from the grammar and from the assembly, the projects' errors and warnings in the Problems panel, the code not assembled faded, Cmd+click on a name to go to its definition, a hover telling its value, its references, the include trees, its uses highlighted in the file, each line's address, a mnemonic's forms and opcodes, the listing beside a file, completion and signature help, F2 to rename it, folding by blocks, the outline and Cmd+T, formatting in columns, and Cmd+click on the path of an `.include`, `.incbin` or `.define … from` to open its file. Its README says how to build and install it.
 
 ## Development
 

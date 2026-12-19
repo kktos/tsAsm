@@ -138,7 +138,25 @@
 					]
 				}
 			}
-		]
+		],
+		"views": {
+			"explorer": [
+				{
+					"id": "tsasm.includes",
+					"name": "tsAsm Includes",
+					"contextualTitle": "tsAsm",
+					"icon": "$(list-tree)",
+					"visibility": "collapsed"
+				},
+				{
+					"id": "tsasm.includedBy",
+					"name": "tsAsm Included By",
+					"contextualTitle": "tsAsm",
+					"icon": "$(list-tree)",
+					"visibility": "collapsed"
+				}
+			]
+		}
 	},
 	"activationEvents": [
 		"workspaceContains:**/*.asm"
