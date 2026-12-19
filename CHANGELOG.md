@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **TODO 4.51** — A linker script wrote one file: a project with a part loaded elsewhere (a runtime another file loads at run time) needed two projects with the same sources, and its shared symbols passed across. _A script can write several files, one `.OUTPUT` after the other: a new name starts an output, with its own `FIXED` / `MAX`, `.PC`, `.IMAGE_END` and sections, and the name alone, without `FIXED` or `MAX`, goes back to one (a size given again is an error). A segment can go to several outputs. The CLI writes them all, in the order they are named; `assembler.linker.outputFiles` lists them, and `link()` still returns the first. A second `.OUTPUT` used to rename the one output: it now starts another._
+
 - **Output file** — The project file's `output.object.path` and the linker script's `.OUTPUT` could both name the output file, and differ: the script's silently won. _With a linker script, `output.object.path` is an error when the project file is read (`.OUTPUT` is the only name); a script without `.OUTPUT` is an error too. `Linker.link()` no longer takes an output path._
 
 - **TODO 4.47** — Nothing in the VS Code extension showed what a source includes, nor what includes it. _Two Explorer views, from the `.include` directives pass 2 read: "tsAsm Includes" is each project's tree from its source, "tsAsm Included By" the files that include the active file up to the source, a click opening the including file at its `.include`. The library tells them with a new `onInclude` option (file read and the directive's site, from the include directive in pass 2, so an included file with no statement is there too). `includesOf` / `includedBy` in `include-tree.ts`, the views in `include-view.ts`. The call hierarchy for macros is TODO 4.50._
