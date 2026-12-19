@@ -117,11 +117,12 @@ try {
 				enabled: listingEnabled && listing?.linker === true,
 				cached: false,
 			});
-			const result = assembler.linker.link(scriptFile, linkerLogger);
+			assembler.linker.link(scriptFile, linkerLogger);
 
-			if (!result.name) throw new Error(`The linker script names no output file: add .OUTPUT "<file>".`);
-			const buffer = Buffer.from(result.data);
-			writeOutputFile(result.name, buffer);
+			// Every output is checked before the first is written.
+			const outputs = assembler.linker.outputFiles;
+			if (outputs.some((output) => !output.name)) throw new Error(`The linker script names no output file: add .OUTPUT "<file>".`);
+			for (const output of outputs) writeOutputFile(output.name, Buffer.from(output.data));
 		} else if (conf.output.object?.path) {
 			const objFile = assembler.link(); // This creates the object file, not final linking
 			const buffer = Buffer.from(objFile);

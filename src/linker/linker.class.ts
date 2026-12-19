@@ -37,6 +37,14 @@ export interface Fixup {
 /** A segment's attributes: the keys of its definition the assembler doesn't know, in lowercase, for the linker script. */
 export type SegmentAttributes = Record<string, number | string>;
 
+/** An output file the script writes: its image, and what the script writes at an offset of it (a `.SECTION … AT`, a `.WRITE … AT`), applied in order over the complete image. */
+interface Output {
+	image: Segment;
+	sections: Segment[];
+}
+
+const newOutput = (): Output => ({ image: { name: "", start: 0, size: Number.POSITIVE_INFINITY, data: [], resizable: true }, sections: [] });
+
 export interface Segment {
 	name: string;
 	start: number;
@@ -73,15 +81,16 @@ export const isMaxSize = (value: unknown): value is number => Number.isInteger(v
 
 export class Linker {
 	public segments: Segment[] = [];
-	/** What the script writes at an offset (a .SECTION … AT, a .WRITE … AT): applied in order over the complete output. */
-	public linkerSections: Segment[] = [];
 
 	private modules: Map<string, Segment[]> = new Map();
 	private emittedModules: Set<string> = new Set();
 	public streamManager?: StreamManager;
 	public currentModule: Segment[] = [];
 
-	private finalSegment: Segment = { name: "", start: 0, size: Number.POSITIVE_INFINITY, data: [], resizable: true };
+	/** The output files the script writes, in the order it names them: at least one, unnamed until an `.OUTPUT`. */
+	private outputs: Output[] = [newOutput()];
+	/** The output the script is writing to. */
+	private currentOutput: Output = this.outputs[0] as Output;
 	/** The segment being written to: none until useSegment() (or link(), which selects the output image). */
 	public currentSegment: Segment | undefined;
 	/** Where each segment's code continues when it's selected again. */
@@ -105,11 +114,11 @@ export class Linker {
 	/** Back to the state after construction: no segments, sections or modules, an empty output. Keeps the same PC object. */
 	public reset() {
 		this.segments = [];
-		this.linkerSections = [];
 		this.currentModule = [];
 		this.modules = new Map([["__MAIN__", this.currentModule]]);
 		this.emittedModules = new Set();
-		this.finalSegment = { name: "", start: 0, size: Number.POSITIVE_INFINITY, data: [], resizable: true };
+		this.outputs = [newOutput()];
+		this.currentOutput = this.outputs[0] as Output;
 		this.currentSegment = undefined;
 		this.resumePC.clear();
 		this.isLittleEndian = true;
@@ -176,14 +185,14 @@ export class Linker {
 		this.checkOffset(offset, 0);
 
 		const newSeg: Segment = { name, start: offset, size: 0, data: [] };
-		this.linkerSections.push(newSeg);
+		this.currentOutput.sections.push(newSeg);
 		this.currentSegment = newSeg;
 		this.PC.value = offset;
 	}
 
 	public addInlineSection(_name: string) {
-		this.currentSegment = this.finalSegment;
-		this.PC.value = this.finalSegment.data.length;
+		this.currentSegment = this.currentOutput.image;
+		this.PC.value = this.currentOutput.image.data.length;
 	}
 
 	public addModule(name: string) {
@@ -332,16 +341,48 @@ export class Linker {
 		return this.isLittleEndian ? "little" : "big";
 	}
 
+	/**
+	 * `.OUTPUT`: names the output being written, while it has no name, or else starts another one. The name of an
+	 * output already started goes back to it: only the name, its size is given once.
+	 */
 	public setOutputFile(filename: string, fixedSize?: number, pad?: number, maxSize?: number) {
+		const started = this.outputs.find((output) => output.image.name === filename);
+		if (started) {
+			if (fixedSize !== undefined || maxSize !== undefined)
+				throw new Error(`Output '${filename}' is already defined: to write to it again, give its name alone, without FIXED or MAX.`);
+			this.selectOutput(started);
+			return;
+		}
+
 		const [what, size] = fixedSize !== undefined ? ["FIXED", fixedSize] : ["MAX", maxSize];
 		if (size !== undefined && size > this.maxSize) throw new Error(`.OUTPUT ${what} ${hex(size)} is more than the linker's maxSize, ${hex(this.maxSize)}.`);
-		this.finalSegment.name = filename;
-		if (fixedSize !== undefined) {
-			this.finalSegment.size = fixedSize;
-			this.finalSegment.pad = pad;
-			this.finalSegment.resizable = false;
+
+		let output = this.currentOutput;
+		if (output.image.name !== "") {
+			output = newOutput();
+			this.outputs.push(output);
+			this.selectOutput(output);
 		}
-		if (maxSize !== undefined) this.finalSegment.size = maxSize;
+		const image = output.image;
+		image.name = filename;
+		if (fixedSize !== undefined) {
+			image.size = fixedSize;
+			image.pad = pad;
+			image.resizable = false;
+		}
+		if (maxSize !== undefined) image.size = maxSize;
+	}
+
+	/** What follows is written, after what is there, in this output. */
+	private selectOutput(output: Output) {
+		this.currentOutput = output;
+		this.currentSegment = output.image;
+		this.PC.value = output.image.data.length;
+	}
+
+	/** The output files the last `link()` wrote, in the order the script named them. */
+	public get outputFiles(): Segment[] {
+		return this.outputs.map((output) => output.image);
 	}
 
 	/** The segment the linker script writes to. */
@@ -357,7 +398,7 @@ export class Linker {
 	private write(bytes: number[], offset?: number) {
 		if (offset !== undefined) {
 			this.checkOffset(offset, bytes.length);
-			this.linkerSections.push({ name: "", start: offset, size: 0, data: bytes });
+			this.currentOutput.sections.push({ name: "", start: offset, size: 0, data: bytes });
 			return;
 		}
 		const segment = this.activeSegment();
@@ -453,7 +494,7 @@ export class Linker {
 		};
 		const dispatcher = new Dispatcher(runtime);
 
-		this.currentSegment = this.finalSegment;
+		this.selectOutput(this.outputs[0] as Output);
 		this.PC.value = 0;
 
 		runtime.logger.log("--- Linker Begin ---\n");
@@ -533,27 +574,27 @@ export class Linker {
 			// What follows is about the whole output, not a statement.
 			statementToken = undefined;
 
-			const output = this.finalSegment.data;
-			const pad = this.finalSegment.pad ?? 0;
-			// Up to its FIXED size, then up to each section past its end.
-			if (!this.finalSegment.resizable) padTo(output, this.finalSegment.size, pad);
-			for (const section of this.linkerSections) {
-				padTo(output, section.start, pad);
-				output.splice(section.start, section.data.length, ...section.data);
-			}
+			for (const { image, sections } of this.outputs) {
+				const data = image.data;
+				const pad = image.pad ?? 0;
+				// Up to its FIXED size, then up to each section past its end.
+				if (!image.resizable) padTo(data, image.size, pad);
+				for (const section of sections) {
+					padTo(data, section.start, pad);
+					data.splice(section.start, section.data.length, ...section.data);
+				}
 
-			if (this.finalSegment.data.length > this.finalSegment.size)
-				throw new Error(
-					`Output file is too large. Max size is ${this.finalSegment.size} bytes, but the linker output is ${this.finalSegment.data.length} bytes`,
-				);
+				if (data.length > image.size)
+					throw new Error(`Output file is too large. Max size is ${image.size} bytes, but the linker output is ${data.length} bytes`);
+			}
 		} catch (e) {
 			throw errorLocator.toAsmError(e);
 		}
 
-		runtime.logger.log(`\nOUTPUT FILE: ${this.finalSegment.name}`);
+		for (const { image } of this.outputs) runtime.logger.log(`\nOUTPUT FILE: ${image.name}`);
 		runtime.logger.log("\n--- Linker End ---");
 
-		return this.finalSegment;
+		return (this.outputs[0] as Output).image;
 	}
 	private resolveSysValue(nameToken: Token) {
 		switch (nameToken.value) {
@@ -564,10 +605,10 @@ export class Linker {
 				return this.currentSegment;
 
 			case "FILENAME":
-				return this.streamManager?.currentFilename ?? this.finalSegment.name;
+				return this.streamManager?.currentFilename ?? this.currentOutput.image.name;
 
 			case "IMAGE_END":
-				return this.finalSegment.resizable ? this.finalSegment.data.length : this.finalSegment.size;
+				return this.currentOutput.image.resizable ? this.currentOutput.image.data.length : this.currentOutput.image.size;
 
 			case "MODULES_LIST": {
 				const modulesHybrid = [];

@@ -125,7 +125,20 @@ Sets the name of the output file, relative to the project file. A linker script 
 - `FIXED <size>`: the file is exactly `size` bytes. What the script doesn't write is filled with `PAD` (default `0`). Writing more is an error.
 - `MAX <size>`: the file grows with what is written, up to `size` bytes. Writing more is an error.
 
-Whatever the script asks, the file is at most the project file's `input.linker.maxSize` bytes (default 1 MB, at most 16 MB): a `FIXED` or `MAX` size over it, or a write going past it (`AT` an offset included), is an error.
+A script can write several files, one `.OUTPUT` after the other: a name not used yet starts a new output, with its own `FIXED` or `MAX`, its own `.PC` and `.IMAGE_END`, and its own sections (`AT` is an offset of the output being written). The name of an output already started goes back to it, and what follows is written after what is there; its size is given once, so `.OUTPUT "a.bin" FIXED 4` a second time is an error. The first `.OUTPUT` names the output the script has written to before it, if any. A segment can be written to several outputs.
+
+```as
+.OUTPUT "main.bin" MAX $8000
+.WRITE SEGMENT "RELOC"
+.WRITE SEGMENT "CLI"
+
+.OUTPUT "runtime.bin" FIXED $2000
+.WRITE SEGMENT "RUNTIME"
+```
+
+The project's CLI writes them all, in the order the script names them; a library user reads `assembler.linker.outputFiles` (`link()` returns the first one).
+
+Whatever the script asks, each file is at most the project file's `input.linker.maxSize` bytes (default 1 MB, at most 16 MB): a `FIXED` or `MAX` size over it, or a write going past it (`AT` an offset included), is an error.
 
 ## Writing data
 
