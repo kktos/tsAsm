@@ -97,6 +97,7 @@ describe("VS Code grammar", () => {
 		["table: .DW $1234", "DW", "keyword.control.directive.tsasm"],
 		[".native", "native", "keyword.control.directive.tsasm"],
 		[".db .len(name)", "len", "support.function.builtin.tsasm"],
+		[".dw .sizeof(CODE) - 1", "sizeof", "support.function.builtin.tsasm"],
 		[".db .pc", "pc", "variable.language.tsasm"],
 		[".db ... .map(list, .lobyte)", "...", "keyword.operator.spread.tsasm"],
 		[".db ... .map(list, .lobyte)", "map", "support.function.builtin.tsasm"],
