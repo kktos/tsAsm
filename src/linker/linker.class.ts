@@ -34,6 +34,24 @@ export interface Fixup {
 	targetOffset: number;
 }
 
+/** A segment's size written in a segment (`.dw .sizeof(CODE)`): patched in, once every source is assembled. */
+export interface SizeFixup {
+	/** Where its bytes start, from the start of the segment holding them. */
+	offset: number;
+	/** How many bytes: 1 to 4. */
+	size: number;
+	/** Set when `<` (0), `>` (8) or `^` (16) took one byte of it: that byte is all it writes. Else the whole size fills `size` bytes. */
+	shift?: number;
+	/** The segment whose size it is. */
+	segment: string;
+	/** What is added to that size: `.sizeof(CODE) - 1`. */
+	delta: number;
+	/** Whether its bytes are written most significant first. */
+	bigEndian: boolean;
+	/** The statement writing it, for the error when the value doesn't fit. */
+	at?: Token;
+}
+
 /** A segment's attributes: the keys of its definition the assembler doesn't know, in lowercase, for the linker script. */
 export type SegmentAttributes = Record<string, number | string>;
 
@@ -60,6 +78,8 @@ export interface Segment {
 	emitted?: boolean;
 	/** The relocatable values written in it, recorded in pass 2. */
 	relocs?: Fixup[];
+	/** The sizes of segments written in it, recorded in pass 2 and patched in by `resolveSizes()`. */
+	sizeFixups?: SizeFixup[];
 	/** Its attributes, which only the linker script reads (`seg.attrs.kind`). */
 	attrs?: SegmentAttributes;
 	/** The size of its bank, only when the definition gives one: a fixed segment stays in one bank, a relocatable one is no bigger. 0 is no bank. */
@@ -249,15 +269,67 @@ export class Linker {
 	/** At the start of each pass, every segment starts again from its start address, without fixups. */
 	public resetSegmentPositions() {
 		this.resumePC.clear();
-		for (const segment of this.segments) segment.relocs = [];
+		for (const segment of this.segments) {
+			segment.relocs = [];
+			segment.sizeFixups = [];
+		}
 	}
 
-	/** Records the fixup of the relocatable `value`, written in `size` bytes at `addr` of the current segment. */
-	public addFixup(addr: number, size: number, value: RelocValue) {
+	/**
+	 * Records the fixup of the relocatable `value`, written in `size` bytes at `addr` of the current segment. A segment's size
+	 * (`.sizeof`) isn't relocated but patched in by `resolveSizes()`: `written` says how, and by which statement.
+	 */
+	public addFixup(addr: number, size: number, value: RelocValue, written: { bigEndian?: boolean; at?: Token } = {}) {
 		const active = this.currentSegment;
 		if (!active) throw new Error(`No active segment for the bytes at $${getHex(addr)}: select a segment with .SEGMENT before emitting code or data.`);
+		if (value.kind === "size") {
+			active.sizeFixups ??= [];
+			active.sizeFixups.push({
+				offset: addr - active.start,
+				size,
+				shift: value.byteShift,
+				segment: value.segment,
+				delta: value.offset,
+				bigEndian: written.bigEndian ?? false,
+				at: written.at,
+			});
+			return;
+		}
 		active.relocs ??= [];
 		active.relocs.push({ offset: addr - active.start, size, shift: value.byteShift ?? 0, segment: value.segment, targetOffset: value.offset });
+	}
+
+	/**
+	 * Writes the size of each segment where `.sizeof` took it, now that every source is assembled: a segment that grows has
+	 * its last size only then. Its bytes were 0 until now.
+	 */
+	public resolveSizes() {
+		for (const holder of this.segments) {
+			for (const fixup of holder.sizeFixups ?? []) {
+				const target = this.findSegment(fixup.segment);
+				if (!target) throw this.sizeError(fixup, `Segment '${fixup.segment}' not found.`);
+				const value = target.size + fixup.delta;
+				const what = `.sizeof(${fixup.segment})${fixup.delta === 0 ? "" : ` ${fixup.delta < 0 ? "-" : "+"} ${Math.abs(fixup.delta)}`}`;
+				const byteTaken = fixup.shift !== undefined;
+				const width = byteTaken ? 1 : fixup.size;
+				if (value < 0 || (!byteTaken && value >= 2 ** (8 * width)))
+					throw this.sizeError(
+						fixup,
+						`${what} is ${value < 0 ? value : `$${getHex(value)}`}: it doesn't fit in the ${width} byte${width === 1 ? "" : "s"} it's written in.`,
+					);
+				const taken = Math.floor(value / 2 ** (fixup.shift ?? 0));
+				const bytes: number[] = [];
+				for (let i = 0; i < width; i++) bytes.push(Math.floor(taken / 2 ** (8 * i)) & 0xff);
+				if (fixup.bigEndian) bytes.reverse();
+				bytes.forEach((byte, i) => {
+					holder.data[fixup.offset + i] = byte;
+				});
+			}
+		}
+	}
+
+	private sizeError(fixup: SizeFixup, message: string): Error {
+		return fixup.at ? AsmError.at(message, fixup.at) : new Error(message);
 	}
 
 	public writeBytes(addr: number, values: number[]): void {

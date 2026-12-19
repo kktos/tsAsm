@@ -30,6 +30,16 @@ describe("VS Code language", () => {
 		expect(LANGUAGE.variables.map(({ name }) => name)).toEqual(expect.arrayContaining(["PC", "PASS", "SEGMENT"]));
 	});
 
+	it("should offer .sizeof() to completion, and not flag its use", () => {
+		expect(LANGUAGE.functions.find(({ name }) => name === "SIZEOF")).toMatchObject({ parameters: ["segment"], minArgs: 1, maxArgs: 1 });
+		const texts: Record<string, string> = {
+			"/p/proj.yaml": "input:\n  source: main.asm\n",
+			"/p/main.asm":
+				".segment RELOC { start: $0800, size: 0 }\n.segment CODE { start: $2000, size: 0 }\n.segment RELOC\n.dw .sizeof(CODE)\nlda #<.sizeof(CODE)\n.segment CODE\nnop\n",
+		};
+		expect(analyse("/p/proj.yaml", { readText: (path) => texts[path] as string, readBytes: () => [] }).diagnostics).toEqual([]);
+	});
+
 	it("lists the .option names, with their values", () => {
 		expect(LANGUAGE.options.find(({ name }) => name === "listing.case")?.values).toContain("upper");
 		expect(LANGUAGE.options.find(({ name }) => name === "charmap")?.values).toContain("none");

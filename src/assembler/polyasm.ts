@@ -602,6 +602,7 @@ export class Assembler {
 			this.logger.enabled = this.passListed;
 
 			this.passTwo();
+			this.linker.resolveSizes();
 			this.reportDefinitions();
 
 			this.logger.enabled = isLogEnabled;
@@ -1224,7 +1225,7 @@ export class Assembler {
 			this.checkBank(instructionPC, encodedBytes.length);
 			this.reportEmission(instructionPC, encodedBytes);
 			this.linker.writeBytes(this.PC.value, encodedBytes);
-			if (modeInfo.fixup) this.linker.addFixup(instructionPC + modeInfo.fixup.at, modeInfo.fixup.size, modeInfo.fixup.value);
+			if (modeInfo.fixup) this.linker.addFixup(instructionPC + modeInfo.fixup.at, modeInfo.fixup.size, modeInfo.fixup.value, { at: mnemonicToken });
 			this.PC.value += encodedBytes.length;
 			this.recordInstruction(mnemonicToken, encodedBytes.length);
 		}

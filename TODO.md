@@ -248,6 +248,10 @@ F2 renames a symbol, a macro, a function (done), not a namespace or a segment: n
 
 VS Code's call hierarchy (F1, "Show Call Hierarchy") on a macro: who calls it, and what it calls. The include tree (4.47) covers files, not macros. From the calls the assembly's `includeStack` already keeps (the macro entries), as the references have them.
 
+### 4.53 The listing shows a segment's size as 0
+
+`.sizeof(CODE)` (TODO 4.52, in the CHANGELOG) is patched in once pass 2 is over, after the listing lines were written: they show its bytes as 0. The `onEmit` option reports them so too. Patch them where they are reported, or list the line again.
+
 ## 5. Documentation (REFERENCE.md)
 
 ### 5.5 CPUs
