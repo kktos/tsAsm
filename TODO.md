@@ -206,6 +206,7 @@ After 4.16: the assembler reads the code in order, so a routine called with othe
 The extension is done in #213, in `editors/vscode`: syntax colouring of `.asm` files, its grammar built from the CPUs' mnemonics (`CPUHandler.mnemonics`), and links on the paths of `.include`, `.incbin` and `.define … from`. Its errors in the Problems panel are done in #215 (4.27); what else the editor can know of a source is in 4.28–4.36. The linker scripts' own language, `.linker.asm`, is done in #247. What's left here:
 
 - **Publishing** on the Marketplace, which needs a publisher account: today it's installed from a `.vsix`.
+- **Files moved:** the extension rewrites the paths in the sources when a file moves (#PR), not those of the project file (`input.source`, `output.*`, the linker script): editing the YAML keeps its comments and layout, which `js-yaml` doesn't. Nor a path in a macro body, which is relative to the file calling the macro.
 - **A linker script's errors:** the extension assembles a project without linking it, so a script's errors (`Segment 'NOPE' not found.`) are only the CLI's, not in the Problems panel. To decide: link after each assembly, without writing the output.
 
 ### 4.28 VS Code: go to a definition, and hover
