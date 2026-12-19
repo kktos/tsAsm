@@ -219,6 +219,14 @@ describe("VS Code signature help", () => {
 		expect(help("here:\tclear(1, |")).toBe("clear(addr, ...rest) @ ...rest");
 	});
 
+	it("shows a macro parameter's default as written, with the parameter's spelling", () => {
+		const source = ".macro Box w, h = w, area = (w*h)\n.end\n";
+		expect(signatureAt(context("\tBox 1, |", source))?.label).toBe("Box w, h = w, area = (w*h)");
+		const signature = signatureAt(context("\tBox 1, |", source));
+		const [start, end] = signature?.parameters[signature.active] ?? [0, 0];
+		expect(signature?.label.slice(start, end)).toBe("h = w");
+	});
+
 	it("tells nothing out of a call", () => {
 		expect(help("\tlda #1|")).toBeUndefined();
 		expect(help("\tclear|")).toBeUndefined();

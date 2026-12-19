@@ -1378,6 +1378,10 @@ function segmentAttributes(seg: SegmentDefinition): SegmentAttributes {
 	return attrs;
 }
 
+function withDefault(name: string, value: Token[] | undefined): string {
+	return value ? `${name} = ${value.map((token) => token.raw ?? token.value).join("")}` : name;
+}
+
 /** What a macro call refers to. */
 function macroInfo(definition: MacroDefinition): SymbolInfo {
 	const rest = definition.restParameter === undefined ? [] : [`...${definition.restParameter}`];
@@ -1385,7 +1389,8 @@ function macroInfo(definition: MacroDefinition): SymbolInfo {
 		name: definition.namespace ? definition.name.slice(definition.namespace.length + 2) : definition.name,
 		...(definition.namespace ? { namespace: definition.namespace } : {}),
 		kind: "macro",
-		parameters: [...definition.parameters, ...rest],
+		// A default is shown as written: `y = x*2`.
+		parameters: [...definition.parameters.map((name, index) => withDefault(name, definition.defaults[index])), ...rest],
 		site: { location: { file: definition.file, line: definition.line, column: definition.column }, includeStack: definition.includeStack },
 	};
 }

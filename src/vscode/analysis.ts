@@ -170,7 +170,7 @@ function buildIndex(
 		const text = lineText(target.file, target.line);
 		const written = symbol.nameIsComputed ? symbol.name : text.slice(target.column - 1, target.endColumn - 1) || symbol.name;
 		// The assembler keeps a macro's parameters in upper case: as written, from its line.
-		if (symbol.parameters) symbol = { ...symbol, parameters: symbol.parameters.map((parameter) => spelling(parameter, text)) };
+		if (symbol.parameters) symbol = { ...symbol, parameters: symbol.parameters.map((parameter) => spellingWithDefault(parameter, text)) };
 		index.add({ place: definition ? target : locate(at), definition, symbol, target, written });
 	}
 	const chainOf = ({ includeStack }: DefinitionSite) => includeStack.filter(({ line }) => line !== undefined).map((call) => locate(call));
@@ -207,6 +207,12 @@ function addUnread(
 }
 
 /** `name` as `text` writes it, in any case: `...REST` is `...rest` in `.macro m ...rest`. */
+/** A parameter `NAME = default` as written: the name as on the line, the default as the assembler kept it. */
+function spellingWithDefault(parameter: string, text: string): string {
+	const at = parameter.indexOf(" = ");
+	return at < 0 ? spelling(parameter, text) : `${spelling(parameter.slice(0, at), text)}${parameter.slice(at)}`;
+}
+
 function spelling(name: string, text: string): string {
 	const match = new RegExp(`(?<![\\w.])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?!\\w)`, "i").exec(text);
 	return match ? match[0] : name;
