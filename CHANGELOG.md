@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Output file** — The project file's `output.object.path` and the linker script's `.OUTPUT` could both name the output file, and differ: the script's silently won. _With a linker script, `output.object.path` is an error when the project file is read (`.OUTPUT` is the only name); a script without `.OUTPUT` is an error too. `Linker.link()` no longer takes an output path._
+
 - **TODO 4.47** — Nothing in the VS Code extension showed what a source includes, nor what includes it. _Two Explorer views, from the `.include` directives pass 2 read: "tsAsm Includes" is each project's tree from its source, "tsAsm Included By" the files that include the active file up to the source, a click opening the including file at its `.include`. The library tells them with a new `onInclude` option (file read and the directive's site, from the include directive in pass 2, so an included file with no statement is there too). `includesOf` / `includedBy` in `include-tree.ts`, the views in `include-view.ts`. The call hierarchy for macros is TODO 4.50._
 
 - **TODO 4.46** — The cursor on a name highlighted nothing of its other uses. _The extension highlights, in the file, the uses of what the name at the cursor refers to, and its definition: the references of Shift+F12, kept to the file (`findHighlights` in `symbol-index.ts`, `Projects.highlightsAt`, the provider in `navigation.ts`)._

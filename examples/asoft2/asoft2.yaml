@@ -13,8 +13,6 @@ input:
         - { name: AUXHI, start: 0xE000, size: 0, resizable: true, banksize: 0x2000 }
 
 output:
-    object:
-        path: asoft2.system
     linker:
         script: asoft2.linker.asm
     listing:

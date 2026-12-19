@@ -13,7 +13,7 @@ describe("Directives registered per parser", () => {
 		assembler.assemble(source);
 		return assembler.link();
 	};
-	const link = (script: string) => new Linker(0).link(script, undefined, new Logger({ sink: new MemorySink() })).data;
+	const link = (script: string) => new Linker(0).link(script, new Logger({ sink: new MemorySink() })).data;
 
 	it("should not read the linker's .SECTION as a block in a source", () => {
 		link(`

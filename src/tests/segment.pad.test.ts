@@ -13,7 +13,7 @@ const newAssembler = (segments?: SegmentDefinition[]) =>
 function link(source: string, script: string, segments?: SegmentDefinition[]) {
 	const assembler = newAssembler(segments);
 	assembler.assemble(source);
-	return assembler.linker.link(script, undefined, new Logger({ sink: new MemorySink(), enabled: false })).data;
+	return assembler.linker.link(script, new Logger({ sink: new MemorySink(), enabled: false })).data;
 }
 
 describe("A segment's pad", () => {

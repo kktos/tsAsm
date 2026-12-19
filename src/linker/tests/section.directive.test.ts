@@ -6,7 +6,7 @@ import { Linker } from "../linker.class";
 describe("Linker Script: .SECTION and .WRITE … AT", () => {
 	let linker: Linker;
 	let sink: MemorySink;
-	const link = (script: string) => linker.link(script, undefined, new Logger({ sink })).data;
+	const link = (script: string) => linker.link(script, new Logger({ sink })).data;
 
 	beforeEach(() => {
 		linker = new Linker(0);

@@ -22,7 +22,7 @@ function attributes(source: string, segments?: SegmentDefinition[]) {
 function link(source: string, script: string) {
 	const assembler = newAssembler();
 	assembler.assemble(source);
-	return assembler.linker.link(script, undefined, new Logger({ sink: new MemorySink(), enabled: false })).data;
+	return assembler.linker.link(script, new Logger({ sink: new MemorySink(), enabled: false })).data;
 }
 
 describe("Segment attributes", () => {

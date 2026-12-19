@@ -274,7 +274,7 @@ describe("Linker", () => {
 					throw new Error(String(m));
 				},
 			} as unknown as Logger;
-			const result = linker.link(script, undefined, logger);
+			const result = linker.link(script, logger);
 
 			expect(result.data).toEqual([0xaa, 0xff, 0x11, 0x22, 0x33, 0xcc, 0xdd]);
 		});
@@ -309,7 +309,7 @@ describe("Linker", () => {
 					throw new Error(String(m));
 				},
 			} as unknown as Logger;
-			const result = linker.link(script, undefined, logger);
+			const result = linker.link(script, logger);
 
 			expect(result.data).toEqual([0xaa, 0xbb, 0xcc]);
 		});
@@ -339,7 +339,7 @@ describe("Linker", () => {
 					.WRITE BYTE ${expression}
 				.END
 			`;
-			const result = linker.link(script, undefined, logger);
+			const result = linker.link(script, logger);
 
 			expect(result.data).toEqual(expected);
 		});
@@ -362,7 +362,7 @@ describe("Linker", () => {
 			["an array", ".WRITE BYTES [1, 2, 3]", [1, 2, 3]],
 			["a word expression", ".WRITE WORD $1200 + $34", [0x34, 0x12]],
 		])("should parse %s without parentheses", (_label, line, expected) => {
-			const result = linker.link(`.OUTPUT "test.bin"\n${line}`, undefined, logger);
+			const result = linker.link(`.OUTPUT "test.bin"\n${line}`, logger);
 			expect(result.data).toEqual(expected);
 		});
 
@@ -371,7 +371,7 @@ describe("Linker", () => {
 			["a function call", ".WRITE BYTE(.lobyte($1234))", [0x34]],
 			["an array", ".WRITE BYTES([1, 2, 3])", [1, 2, 3]],
 		])("should parse %s in parentheses", (_label, line, expected) => {
-			const result = linker.link(`.OUTPUT "test.bin"\n${line}`, undefined, logger);
+			const result = linker.link(`.OUTPUT "test.bin"\n${line}`, logger);
 			expect(result.data).toEqual(expected);
 		});
 
@@ -391,7 +391,7 @@ describe("Linker", () => {
 					.WRITE SEGMENT(s.name)
 				.END
 			`;
-			const result = linker.link(script, undefined, logger);
+			const result = linker.link(script, logger);
 			expect(result.data).toEqual([0xaa, 0xaa, 0xbb, 0xbb]);
 		});
 
@@ -408,7 +408,7 @@ describe("Linker", () => {
 				.WRITE SEGMENT .SEGMENTS_LIST[1].name
 				.WRITE BYTE .LEN(.SEGMENTS_LIST[0].name)
 			`;
-			const result = linker.link(script, undefined, logger);
+			const result = linker.link(script, logger);
 			expect(result.data).toEqual([0xbb, 4]);
 		});
 
@@ -420,7 +420,7 @@ describe("Linker", () => {
 				.WRITE BYTE .segment("CODE").size
 				.WRITE WORD .segment("CODE").start
 			`;
-			const result = linker.link(script, undefined, logger);
+			const result = linker.link(script, logger);
 			expect(result.data).toEqual([3, 0x34, 0x12]);
 		});
 
@@ -432,13 +432,13 @@ describe("Linker", () => {
 				.WRITE BYTE(7) AT 2
 				.WRITE BYTE .lobyte($1209) AT 1 + 2
 			`;
-			const result = linker.link(script, undefined, logger);
+			const result = linker.link(script, logger);
 			expect(result.data).toEqual([1, 6, 7, 9]);
 		});
 
 		it("should report a missing value", () => {
-			expect(() => linker.link(`.OUTPUT "test.bin"\n.WRITE BYTE`, undefined, logger)).toThrow("Missing value for .WRITE BYTE");
-			expect(() => linker.link(`.OUTPUT "test.bin"\n.WRITE BYTE AT 2`, undefined, logger)).toThrow("Missing value for .WRITE BYTE");
+			expect(() => linker.link(`.OUTPUT "test.bin"\n.WRITE BYTE`, logger)).toThrow("Missing value for .WRITE BYTE");
+			expect(() => linker.link(`.OUTPUT "test.bin"\n.WRITE BYTE AT 2`, logger)).toThrow("Missing value for .WRITE BYTE");
 		});
 	});
 
@@ -467,7 +467,7 @@ describe("Linker", () => {
 					throw new Error(String(m));
 				},
 			} as unknown as Logger;
-			const result = linker.link(script, undefined, logger);
+			const result = linker.link(script, logger);
 
 			// Map access: 0x10, 0x20. Array iteration: 0x10, 0x20.
 			expect(result.data).toEqual([0x10, 0x20, 0x10, 0x20]);
@@ -534,7 +534,7 @@ describe("Linker", () => {
 				warn: () => {},
 				error: (m: unknown) => console.error(m),
 			} as unknown as Logger;
-			const result = linker.link(mainScript, undefined, logger);
+			const result = linker.link(mainScript, logger);
 
 			// 4. Assert the output
 			// Expected: [CODE segment], [included bytes], [DATA segment]
@@ -569,7 +569,7 @@ describe("Linker", () => {
 				warn: () => {},
 				error: (m: unknown) => console.error(m),
 			} as unknown as Logger;
-			const result = linker.link(script, undefined, logger);
+			const result = linker.link(script, logger);
 
 			// 3. Assert the output
 			expect(result.data).toEqual([0xaa, 0xbb, 0xcc, 0xdd]);
@@ -587,7 +587,7 @@ describe("Linker", () => {
 				.WRITE BYTE .undef(m)
 			`;
 			const logger = { log: () => {}, warn: () => {}, error: () => {} } as unknown as Logger;
-			const result = linker.link(script, undefined, logger);
+			const result = linker.link(script, logger);
 			expect(result.data).toEqual([0, 1, 1, 0]);
 		});
 	});
@@ -616,7 +616,7 @@ describe("Linker", () => {
 				warn: () => {},
 				error: (m: unknown) => console.error(m),
 			} as unknown as Logger;
-			const result = linker.link(script, undefined, logger);
+			const result = linker.link(script, logger);
 
 			// 3. Assert the output
 			// .ALIGN 1 * 16 = 16. So, the first byte should be at offset 16.
@@ -638,12 +638,12 @@ describe("Linker", () => {
 				.ENDIAN LITTLE
 				.WORD $1234
 			`;
-			const result = linker.link(script, undefined, logger);
+			const result = linker.link(script, logger);
 			expect(result.data).toEqual([0x12, 0x34, 0x12, 0x34, 0x11, 0x22, 0x33, 0x44, 0x00, 0x01, 0x41, 0x34, 0x12]);
 		});
 
 		it("should write the data directives little-endian by default", () => {
-			const result = linker.link(".WORD $1234\n.LONG $11223344", undefined, logger);
+			const result = linker.link(".WORD $1234\n.LONG $11223344", logger);
 			expect(result.data).toEqual([0x34, 0x12, 0x44, 0x33, 0x22, 0x11]);
 		});
 	});
@@ -676,7 +676,7 @@ describe("Linker", () => {
 				warn: () => {},
 				error: (m: unknown) => console.error(m),
 			} as unknown as Logger;
-			const result = linker.link(script, undefined, logger);
+			const result = linker.link(script, logger);
 
 			// Expected: MOD2_CODE, 0xFF, MOD1_CODE, MOD1_DATA
 			expect(result.data).toEqual([0x33, 0x33, 0xff, 0x11, 0x11, 0x22, 0x22]);
@@ -708,7 +708,7 @@ describe("Linker", () => {
 				warn: () => {},
 				error: (m: unknown) => console.error(m),
 			} as unknown as Logger;
-			const result = linker.link(script, undefined, logger);
+			const result = linker.link(script, logger);
 
 			// Expected: MODULE1 (0x11, 0x11) then MODULE2 (0x22, 0x22) via loop
 			expect(result.data).toEqual([0x11, 0x11, 0x22, 0x22]);
@@ -723,7 +723,7 @@ describe("Linker", () => {
 				throw new Error(String(m));
 			},
 		} as unknown as Logger;
-		const link = (script: string) => linker.link(script, undefined, logger);
+		const link = (script: string) => linker.link(script, logger);
 
 		it("should be 1 MB by default, and 1 to 16 MB", () => {
 			expect(linker.maxSize).toBe(DEFAULT_MAX_SIZE);
@@ -793,7 +793,7 @@ describe("Linker", () => {
 				throw new Error(String(m));
 			},
 		} as unknown as Logger;
-		const link = (script: string) => linker.link(script, undefined, logger).data;
+		const link = (script: string) => linker.link(script, logger).data;
 
 		it("should write them in a fixed segment or a growing one", () => {
 			linker.addSegment("FIXED", { start: 0, size: BIG });

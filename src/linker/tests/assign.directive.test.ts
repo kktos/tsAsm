@@ -19,7 +19,7 @@ describe("Linker Script: = - variable assignment", () => {
 				foo = 123
 				.log "foo=",foo
 			`;
-		linker.link(src, "", logger);
+		linker.link(src, logger);
 		expect(sink.logs.filter((l) => l.match(/foo=\s*123/))).toEqual(["foo=	123"]);
 	});
 
@@ -29,7 +29,7 @@ describe("Linker Script: = - variable assignment", () => {
 				foo = 456
 				.log "foo=",foo
 			`;
-		linker.link(src, "", logger);
+		linker.link(src, logger);
 		expect(sink.logs.filter((l) => l.match(/foo=\s*456/))).toEqual(["foo=	456"]);
 	});
 
@@ -38,7 +38,7 @@ describe("Linker Script: = - variable assignment", () => {
 				foo = 123
 				= 456
 			`;
-		expect(() => linker.link(src, "", logger)).toThrow("Syntax error - Unexpected OPERATOR '='");
+		expect(() => linker.link(src, logger)).toThrow("Syntax error - Unexpected OPERATOR '='");
 	});
 
 	it.skip("should not work with label", () => {
@@ -46,6 +46,6 @@ describe("Linker Script: = - variable assignment", () => {
 				boo:
 					= 456
 			`;
-		expect(() => linker.link(src, "", logger)).toThrow("Syntax error - Missing symbol name before '='");
+		expect(() => linker.link(src, logger)).toThrow("Syntax error - Missing symbol name before '='");
 	});
 });

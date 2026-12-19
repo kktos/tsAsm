@@ -25,7 +25,7 @@ function link(source: string, script = SCRIPT) {
 	const logger = () => new Logger({ sink: new MemorySink(), enabled: false });
 	const assembler = new Assembler(new Cpu6502Handler(), new LibraryFileHandler(), { logger: logger() });
 	assembler.assemble(source);
-	return assembler.linker.link(script, undefined, logger()).data;
+	return assembler.linker.link(script, logger()).data;
 }
 
 type Fixup = { offset: number; size: number; shift: number; value: number; segnum?: number };

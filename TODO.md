@@ -98,6 +98,7 @@ REFERENCE.md says `.type()` gives `"number"`, `"string"`, `"array"` or `"object"
 - Without a script, `rawBinaryLink` fills the gaps between segments with `0`, not with a `pad`, while a fixed segment's own unwritten bytes get its `pad`. To decide: is that wanted (REFERENCE.md doesn't say).
 - The assembler's `.module` (`module.directive.ts`; it groups segments for the linker's `.WRITE MODULE`) always fails when the project file defines segments → `Segments were used before any module was defined.` The first project segment is selected before the source starts (`polyasm.ts:191`), which puts it in the implicit `__MAIN__` module. Modules only work with segments defined in the source.
 - One skipped linker test: the hybrid `SEGMENTS` variable (the maintainer didn't remember what it held).
+- The linker script's `FILENAME` is the script file being read, but falls back to the output file's name (`finalSegment.name`, empty before an `.OUTPUT`) when the linker has no file handler (library use): `resolveSysValue` in `linker.class.ts`. It isn't documented in `linker_script.md` nor tested. To decide: drop the fallback, so it is always the script's name, or keep it, and document and test it.
 
 ### 2.4 Build
 
