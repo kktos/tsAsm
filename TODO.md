@@ -235,10 +235,6 @@ The `.sym` file writes an instance of a struct (4.7) as any symbol: `portal = * 
 
 Since #279 a moved file takes the paths of the sources to it along, but not the project file's: moving `main.asm` breaks `input.source`, and the project stops assembling. Same for `output.linker.script`, and for the outputs' paths when a folder moves (`output.object.path`, `output.listing.path`, …). The project file is relative to itself, and moving it changes all of them. Editing the YAML keeps its comments and layout only by editing the text: `js-yaml` doesn't give a key's position, so find the value's line as the extension's `keyLine` does for the schema's errors (`src/vscode/analysis.ts`), for a block mapping and a flow one. Same style rule as #279: a path keeps its `./` and its quotes.
 
-### 4.50 VS Code: a call hierarchy for macros
-
-VS Code's call hierarchy (F1, "Show Call Hierarchy") on a macro: who calls it, and what it calls. The include tree (4.47) covers files, not macros. From the calls the assembly's `includeStack` already keeps (the macro entries), as the references have them.
-
 ### 4.48 VS Code: a code lens on a definition
 
 Above a macro, a function or a label: `N references`, and for a label its address, from the index the extension has (Shift+F12's references, the address hints). To decide: whether it's too much on a line of its own, or set by a `tsasm.codeLens` setting.
@@ -246,6 +242,10 @@ Above a macro, a function or a label: `N references`, and for a label its addres
 ### 4.49 VS Code: rename a namespace or a segment
 
 F2 renames a symbol, a macro, a function (done), not a namespace or a segment: neither keeps where it's defined (4.28), and a namespace can be opened in several places. Comes after 4.28's "Namespaces and segments".
+
+### 4.50 VS Code: a call hierarchy for macros
+
+VS Code's call hierarchy (F1, "Show Call Hierarchy") on a macro: who calls it, and what it calls. The include tree (4.47) covers files, not macros. From the calls the assembly's `includeStack` already keeps (the macro entries), as the references have them.
 
 ## 5. Documentation (REFERENCE.md)
 
