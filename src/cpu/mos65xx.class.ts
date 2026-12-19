@@ -185,8 +185,15 @@ export class Mos65xxHandler implements CPUHandler<Mos65xxModeInfo> {
 			throw new Error(`${max === 0xff ? "Zero page address" : "Address"} ${address} is out of range ($0..$${getHex(max)}).`);
 	}
 
+	/** A segment's size (`.sizeof`) isn't an address: only an immediate or data takes one. */
+	private notSize(base: string, value: number | RelocValue | null) {
+		if (value instanceof RelocValue && value.kind === "size")
+			throw new Error(`${base} needs an address here, and ${value} is a segment's size: only an immediate (#) takes one, or data.`);
+	}
+
 	/** A zero page address: a relocatable one can't be. */
 	private zeroPageAddress(base: string, value: number | RelocValue | null): number | null {
+		this.notSize(base, value);
 		if (value instanceof RelocValue) throw new Error(`${base} needs a zero page address here, and ${value} is relocatable: it can't be in zero page.`);
 		this.checkAddress(value, 0xff);
 		return value;
@@ -197,6 +204,7 @@ export class Mos65xxHandler implements CPUHandler<Mos65xxModeInfo> {
 	 * its offset, with the fixup of its 2 or 3 bytes.
 	 */
 	private addressInfo(base: string, info: ModeInfo, value: number | RelocValue | null, max: AddressMax): ModeInfo {
+		this.notSize(base, value);
 		if (max === 0xff) return { ...info, resolvedAddress: this.zeroPageAddress(base, value) };
 		if (!(value instanceof RelocValue)) {
 			this.checkAddress(value, max);

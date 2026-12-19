@@ -302,6 +302,24 @@ Written in the code or the data, a relocatable value is its offset, and a fixup 
 - **Branches:** a branch target is an address in the branch's own segment. In a relocatable one, `bne loop` is the distance between their offsets, without a fixup. A branch to another segment, or from a relocatable segment to a fixed address, is an error: `A branch from relocatable segment 'CODE' can't reach $1000: the distance is only known when it's loaded.`
 - **Other CPUs:** their operands can't take a relocatable value yet: `CODE+$0012 is relocatable, and the 6809's operands can't take one: their fixups aren't recorded.`
 
+### A segment's size, known later
+
+A segment that grows has its size once every source is assembled, and `.segment("CODE").size` is only what it is so far. `.sizeof(CODE)` (or `.sizeof("CODE")`) is the size it ends up with: a value only known at the end, written as 0 and patched in when pass 2 is over, so a relocator assembled first can say how much to move:
+
+```
+    .segment RELOC
+    lda #<.sizeof(CODE)       ; low byte of the size
+    ldx #>.sizeof(CODE)
+    ...
+len: .dw .sizeof(CODE)        ; the whole size, 2 bytes
+last: .dw .sizeof(CODE) - 1   ; the copy loop's last byte
+```
+
+- It takes `+ n` and `- n`, and `<`, `>` and `^` for one byte of it (`.lobyte()`, `.hibyte()`, `.bankbyte()` too). Anything else is an error: `Operator '*' can't take sizeof(CODE), a segment's size: it only takes + n, - n, and <, > or ^.` So is a number needed where it's used (`.if`, `.fill`, `.repeat`, `.org`…): `sizeof(CODE) is a segment's size: a size is only known when every source is assembled, and a number is needed here.`
+- It is written in data (`.dw`, `.dl`, a struct field: a `.db` takes one byte of it) and as an immediate (`lda #<.sizeof(CODE)`, and the 65816's 16-bit immediates). As an address it's an error: `LDA needs an address here, and sizeof(CODE) is a segment's size: only an immediate (#) takes one, or data.` The 6809's operands can't take one yet, as for any relocatable value; its data can.
+- A size that doesn't fit where it's written is an error, at the statement: `.sizeof(CODE) is $010000: it doesn't fit in the 2 bytes it's written in.` So is one below 0 (`.sizeof(EMPTY) - 1`). A segment that isn't defined is `Segment 'NOPE' not found.`; one defined further down is fine.
+- It works for any segment, fixed (its declared size), growing or relocatable. It isn't a relocation: the linker script doesn't see it in `relocs`. The listing shows the bytes as 0, as the value isn't known when the line is listed.
+
 The listing shows a relocatable label as its segment and offset (`CODE+0012     main:`), the [symbol file](README.md#symbol-file) with the type `reloc`.
 
 `.segment <name>` selects a segment: the following code is assembled into it, starting at its start address the first time, and where it left off when the segment is selected again.

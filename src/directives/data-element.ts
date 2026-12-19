@@ -42,7 +42,8 @@ export function elementBytes(value: number, size: number, endianness: Endianness
 
 /** A whole relocatable address fills an element: a byte takes one byte of it. `description` says what the value is (`.DB value:`). */
 export function checkRelocatableElement(value: RelocValue, size: number, description: string, at: Token) {
-	if (size === 1 && value.byteShift === undefined) throw AsmError.at(`${description} ${value} is a whole address: take one byte of it with <, > or ^.`, at);
+	if (size === 1 && value.byteShift === undefined)
+		throw AsmError.at(`${description} ${value} is a whole ${value.kind === "size" ? "size" : "address"}: take one byte of it with <, > or ^.`, at);
 }
 
 /**
@@ -60,11 +61,13 @@ export function relocatableElement(
 	checkRelocatableElement(value, size, description, at);
 	const { byteShift } = value;
 	if (byteShift === undefined) {
-		assertFitsInBytes(value.offset, size, description);
-		linker.addFixup(addr, size, value);
+		// A segment's size is checked once it's known.
+		if (value.kind === "address") assertFitsInBytes(value.offset, size, description);
+		linker.addFixup(addr, size, value, { bigEndian: endianness === "big", at });
+		if (value.kind === "size") return elementBytes(0, size, endianness);
 		return elementBytes(value.offset, size, endianness);
 	}
 	const byteAt = endianness === "big" ? size - 1 : 0;
-	linker.addFixup(addr + byteAt, 1, value);
-	return elementBytes((value.offset >> byteShift) & 0xff, size, endianness);
+	linker.addFixup(addr + byteAt, 1, value, { bigEndian: endianness === "big", at });
+	return elementBytes(value.kind === "size" ? 0 : (value.offset >> byteShift) & 0xff, size, endianness);
 }

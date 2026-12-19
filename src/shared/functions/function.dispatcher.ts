@@ -27,6 +27,7 @@ import { rangeFunction } from "./range.function";
 import { roundFunction } from "./round.function";
 import { segmentFunction } from "./segment.function";
 import { sizeFunction } from "./size.function";
+import { sizeofFunction } from "./sizeof.function";
 import { splitFunction } from "./split.function";
 import { strFunction } from "./str.function";
 import { symbolFunction } from "./symbol.function";
@@ -219,6 +220,10 @@ export class FunctionDispatcher {
 		this.register(
 			"SEGMENT",
 			segmentFunction((name) => this.host.findSegment(name)),
+		);
+		this.register(
+			"SIZEOF",
+			sizeofFunction((name) => this.host.findSegment(name)),
 		);
 		const findSourceSymbol = this.host.findSourceSymbol?.bind(this.host);
 		if (findSourceSymbol) this.register("SYMBOL", symbolFunction(findSourceSymbol));

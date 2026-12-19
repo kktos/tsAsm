@@ -993,10 +993,12 @@ export class ExpressionEvaluator {
 	 * difference of two labels of the same segment is a number. Anything else has no value until the segment is loaded.
 	 */
 	private relocatableOperation(token: OperatorToken, left: SymbolValue, right: SymbolValue): SymbolValue {
-		const isAddress = (value: SymbolValue): value is RelocValue => value instanceof RelocValue && value.byteShift === undefined;
-		if (token.value === "+" && isAddress(left) && typeof right === "number") return new RelocValue(left.segment, left.offset + right);
-		if (token.value === "+" && typeof left === "number" && isAddress(right)) return new RelocValue(right.segment, left + right.offset);
-		if (token.value === "-" && isAddress(left) && typeof right === "number") return new RelocValue(left.segment, left.offset - right);
+		// A whole value, not one byte of it: an address, or a segment's size (`.sizeof(CODE) - 1`).
+		const isWhole = (value: SymbolValue): value is RelocValue => value instanceof RelocValue && value.byteShift === undefined;
+		const isAddress = (value: SymbolValue): value is RelocValue => isWhole(value) && value.kind === "address";
+		if (token.value === "+" && isWhole(left) && typeof right === "number") return left.moved(right);
+		if (token.value === "+" && typeof left === "number" && isWhole(right)) return right.moved(left);
+		if (token.value === "-" && isWhole(left) && typeof right === "number") return left.moved(-right);
 		if (token.value === "-" && isAddress(left) && isAddress(right)) {
 			if (left.segment === right.segment) return left.offset - right.offset;
 			throw AsmError.at(`${left} - ${right}: two relocatable segments are a distance apart only known when they're loaded.`, token);
@@ -1169,7 +1171,7 @@ export class ExpressionEvaluator {
 	private offsetAddress(address: SymbolValue | null, offset: number, at: Token): SymbolValue | null {
 		if (address === null) return null;
 		if (typeof address === "number") return address + offset;
-		if (address instanceof RelocValue && address.byteShift === undefined) return new RelocValue(address.segment, address.offset + offset);
+		if (address instanceof RelocValue && address.byteShift === undefined && address.kind === "address") return address.moved(offset);
 		throw AsmError.at(`A struct instance needs an address: ${address} isn't one.`, at);
 	}
 
