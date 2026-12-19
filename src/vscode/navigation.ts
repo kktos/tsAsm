@@ -1,8 +1,8 @@
 /**
  * navigation.ts
  *
- * * Cmd+click on a name goes to its definition, its hover tells what it is, and Shift+F12 lists its references: from
- *   the projects' indexes.
+ * * Cmd+click on a name goes to its definition, its hover tells what it is, Shift+F12 lists its references, and the
+ *   cursor on it highlights its uses in the file: from the projects' indexes.
  * * F2 renames a symbol: see `rename.ts`.
  * * Completion and signature help: see `completion.ts`.
  * * The colours of the names the assembly resolved: see `semantic.ts`.
@@ -87,6 +87,11 @@ export function registerNavigation(projects: Projects): vscode.Disposable[] {
 				return projects
 					.referencesAt(document.uri, position, context.includeDeclaration)
 					.map((place) => new vscode.Location(vscode.Uri.file(place.file), range(place)));
+			},
+		}),
+		vscode.languages.registerDocumentHighlightProvider(SELECTOR, {
+			provideDocumentHighlights(document, position) {
+				return projects.highlightsAt(document.uri, position).map((place) => new vscode.DocumentHighlight(range(place)));
 			},
 		}),
 		vscode.languages.registerDocumentSymbolProvider(SELECTOR, {

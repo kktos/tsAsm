@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **TODO 4.46** — The cursor on a name highlighted nothing of its other uses. _The extension highlights, in the file, the uses of what the name at the cursor refers to, and its definition: the references of Shift+F12, kept to the file (`findHighlights` in `symbol-index.ts`, `Projects.highlightsAt`, the provider in `navigation.ts`)._
+
 - **TODO 4.45** — A path whose file isn't there, after a move outside VS Code or a typo, was an error in the Problems panel with no way out. _A quick fix points it at a file of that name elsewhere in the workspace (up to five, the nearest first), or, for an `.include`, creates the file where the path says. The path keeps its `./` or `/` and its quote._
 
 - **TODO 4.44** — Typing the path of an `.include`, `.incbin` or `.define … from` gave no help. _The extension completes it, folder after folder: its folders, then the files the directive reads (`.asm` for an `.include`, `.linker.asm` in a linker script, `.yml`, `.yaml` and `.json` for a `.define … from`, any for an `.incbin`). `.git`, `node_modules` and dotfiles are left out._

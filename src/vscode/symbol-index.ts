@@ -223,6 +223,14 @@ export function findReferences(indexes: Iterable<SymbolIndex>, entries: IndexEnt
 	return [...places.values()].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.column - b.column);
 }
 
+/**
+ * The places of `file` where what `entries` (the name at the cursor) refer to is used or defined: the highlights of
+ * the name, which VS Code draws in the editor.
+ */
+export function findHighlights(indexes: Iterable<SymbolIndex>, entries: IndexEntry[], file: string): Place[] {
+	return findReferences(indexes, entries, true).filter((place) => place.file === file);
+}
+
 const MAX_SYMBOLS = 5;
 
 /**

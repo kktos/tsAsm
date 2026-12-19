@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { RelocValue } from "../../assembler/reloc-value.class";
 import { analyse } from "../../vscode/analysis";
 import { nameSpan } from "../../vscode/places";
-import { distinctEntries, findReferences, hoverText, type IndexEntry, shiftPlace, SymbolIndex, valueText } from "../../vscode/symbol-index";
+import { distinctEntries, findHighlights, findReferences, hoverText, type IndexEntry, shiftPlace, SymbolIndex, valueText } from "../../vscode/symbol-index";
 
 const PROJECT = `
 input:
@@ -264,5 +264,25 @@ count = count + 1
 		const moved = analyseFiles({ "/p/proj.yaml": PROJECT, "/p/src/main.asm": MAIN, "/p/src/macros.asm": MACROS }).index as SymbolIndex;
 		moved.shift("/p/src/main.asm", { start: { line: 4, column: 1 }, end: { line: 4, column: 1 }, text: "\tnop\n" });
 		expect(references(6, 9, true, [moved])).toEqual(["main.asm:3:1", "main.asm:6:8", "main.asm:12:13"]);
+	});
+});
+
+describe("VS Code highlights", () => {
+	/** The places highlighted in `file` with the cursor at a line and column of main.asm, as `line:column`. */
+	const highlights = (line: number, column: number, file = "/p/src/main.asm") =>
+		findHighlights([index], distinctEntries(index.at("/p/src/main.asm", line, column)), file).map(({ line: at, column: col }) => `${at}:${col}`);
+
+	it("highlights a symbol's uses and its definition in the file", () => {
+		expect(highlights(5, 9)).toEqual(["3:1", "5:8", "11:13"]);
+		expect(highlights(3, 2)).toEqual(["3:1", "5:8", "11:13"]);
+	});
+
+	it("leaves out the places in other files", () => {
+		expect(highlights(5, 2)).toEqual(["5:2"]);
+		expect(highlights(5, 2, "/p/src/macros.asm")).toEqual(["2:8"]);
+	});
+
+	it("highlights nothing where there's no name", () => {
+		expect(highlights(6, 3)).toEqual([]);
 	});
 });
