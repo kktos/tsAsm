@@ -258,4 +258,23 @@ input:
 			expect(confError(() => yaml)).toBe("project.yaml: error: The project file must be a YAML mapping, with an `input` key.");
 		});
 	});
+
+	describe("the output file's name", () => {
+		const withOutput = (output: string) => `${confWithCpu("6502")}\noutput:\n${output}\n`;
+
+		it("is output.object.path without a linker script", () => {
+			const { errors } = readConfFrom(withOutput("  object: { path: game.bin }"));
+			expect(errors).toBeUndefined();
+		});
+
+		it("is the script's .OUTPUT with one: output.object.path is an error", () => {
+			const { errors } = readConfFrom(withOutput("  object: { path: game.bin }\n  linker: { script: game.linker.asm }"));
+			expect(errors).toEqual([{ path: "output.object.path", message: expect.stringContaining(".OUTPUT") }]);
+		});
+
+		it("is the script's alone: a script without output.object.path is fine", () => {
+			const { errors } = readConfFrom(withOutput("  linker: { script: game.linker.asm }"));
+			expect(errors).toBeUndefined();
+		});
+	});
 });

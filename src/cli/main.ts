@@ -117,8 +117,9 @@ try {
 				enabled: listingEnabled && listing?.linker === true,
 				cached: false,
 			});
-			const result = assembler.linker.link(scriptFile, conf.output.object?.path, linkerLogger);
+			const result = assembler.linker.link(scriptFile, linkerLogger);
 
+			if (!result.name) throw new Error(`The linker script names no output file: add .OUTPUT "<file>".`);
 			const buffer = Buffer.from(result.data);
 			writeOutputFile(result.name, buffer);
 		} else if (conf.output.object?.path) {

@@ -56,6 +56,6 @@ describe("Function .HAS()", () => {
 			.END
 			.WRITE LONG align
 		`;
-		expect(assembler.linker.link(script, undefined, new Logger({ sink: new MemorySink(), enabled: false })).data).toEqual([1, 0, 0, 1, 0, 0]);
+		expect(assembler.linker.link(script, new Logger({ sink: new MemorySink(), enabled: false })).data).toEqual([1, 0, 0, 1, 0, 0]);
 	});
 });

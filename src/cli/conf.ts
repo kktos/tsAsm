@@ -198,8 +198,22 @@ export function readConf(fileHandler: FileHandler, filename: string) {
 	if (typeof input?.cpu === "number") input.cpu = String(input.cpu);
 	const result = validate(conf, confSchema);
 	if (!result.ok) return { conf: conf as ProjectConf, errors: result.errors, warnings: undefined };
+	const errors = confErrors(conf as ProjectConf);
+	if (errors.length > 0) return { conf: conf as ProjectConf, errors, warnings: undefined };
 	const warnings = confWarnings(conf as ProjectConf);
 	return { conf: conf as ProjectConf, errors: undefined, warnings: warnings.length > 0 ? warnings : undefined };
+}
+
+/** What the project file says that the schema can't see: settings that contradict each other. */
+function confErrors(conf: ProjectConf): ValidationError[] {
+	const errors: ValidationError[] = [];
+	// Two owners for one file name: the script's .OUTPUT is the only one with a script
+	if (conf.output?.linker?.script && conf.output.object?.path !== undefined)
+		errors.push({
+			path: "output.object.path",
+			message: `With a linker script (output.linker.script), the script names the output file: remove this and use .OUTPUT "<file>" in the script.`,
+		});
+	return errors;
 }
 
 /** What the project file says that does nothing, by its setting's path, as the schema's errors. */

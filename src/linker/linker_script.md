@@ -6,11 +6,11 @@ The project file names the script:
 
 ```yaml
 output:
-    object:
-        path: game.bin
     linker:
         script: rom.linker.asm
 ```
+
+The script names the output file, with [`.OUTPUT`](#output): the project file's `output.object.path` is for a project without a script, and with both, the project file is an error.
 
 A script is named `*.linker.asm`, as are the files it includes: the VS Code extension reads them as linker scripts, not as sources. The assembler doesn't look at the name.
 
@@ -120,7 +120,7 @@ A linker script is written like assembler source: directives start with a dot, a
 .OUTPUT "<file>" [FIXED <size> [PAD <value>] | MAX <size>]
 ```
 
-Sets the name of the output file, relative to the project file. Without `.OUTPUT`, the file is `output.object.path`.
+Sets the name of the output file, relative to the project file. A linker script has to have one: it is the only place that names the file, `output.object.path` being an error with a script.
 
 - `FIXED <size>`: the file is exactly `size` bytes. What the script doesn't write is filled with `PAD` (default `0`). Writing more is an error.
 - `MAX <size>`: the file grows with what is written, up to `size` bytes. Writing more is an error.

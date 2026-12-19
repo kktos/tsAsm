@@ -416,7 +416,7 @@ export class Linker {
 		this.emittedModules.add(name);
 	}
 
-	public link(script: string, outputPath: string | undefined, logger: Logger) {
+	public link(script: string, logger: Logger) {
 		const lister = new NullLister();
 		const symbolTable = new PASymbolTable(lister, (source): DefinitionSite => errorLocator.definitionSite(source));
 		const parser = new Parser(new EventEmitter());
@@ -455,7 +455,6 @@ export class Linker {
 
 		this.currentSegment = this.finalSegment;
 		this.PC.value = 0;
-		if (outputPath) this.setOutputFile(outputPath);
 
 		runtime.logger.log("--- Linker Begin ---\n");
 

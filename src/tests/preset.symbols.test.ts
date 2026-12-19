@@ -81,7 +81,7 @@ describe("Symbols given to the assembler", () => {
 	it("should be read by the linker script", () => {
 		const asm = assembler({ DISK_KB: 800 });
 		asm.assemble("	nop");
-		expect(asm.linker.link(`.WRITE WORD .symbol("disk_kb") * 2`, undefined, logger()).data).toEqual([0x40, 0x06]);
+		expect(asm.linker.link(`.WRITE WORD .symbol("disk_kb") * 2`, logger()).data).toEqual([0x40, 0x06]);
 	});
 
 	it("should be kept when the assembler assembles again", () => {

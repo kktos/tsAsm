@@ -32,7 +32,7 @@ const logger = () => new Logger({ sink: new MemorySink(), enabled: false });
 function link(script: string, source = SOURCE) {
 	const assembler = new Assembler(new Cpu6502Handler(), new MockFileHandler(), { logger: logger() });
 	assembler.assemble(source);
-	return assembler.linker.link(script, undefined, logger()).data;
+	return assembler.linker.link(script, logger()).data;
 }
 
 describe("The source's symbols in the linker script", () => {
@@ -55,7 +55,7 @@ describe("The source's symbols in the linker script", () => {
 	});
 
 	it("interpolates an output filename in the linker script", () => {
-		const result = new Linker(0).link('version = 2\n.OUTPUT "game-${version}.bin" FIXED 2\n.WRITE BYTE 1', undefined, logger());
+		const result = new Linker(0).link('version = 2\n.OUTPUT "game-${version}.bin" FIXED 2\n.WRITE BYTE 1', logger());
 		expect(result.name).toBe("game-2.bin");
 		expect(result.data).toEqual([1, 0]);
 	});
@@ -88,7 +88,7 @@ describe("The source's symbols in the linker script", () => {
 	});
 
 	it("should find no symbol in a linker without an assembler", () => {
-		expect(() => new Linker(0).link(`.WRITE WORD .symbol("main")`, undefined, logger())).toThrow("Symbol 'main' isn't defined in the source.");
+		expect(() => new Linker(0).link(`.WRITE WORD .symbol("main")`, logger())).toThrow("Symbol 'main' isn't defined in the source.");
 	});
 
 	it("should not exist in the source", () => {

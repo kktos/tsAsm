@@ -162,7 +162,7 @@ describe("Fixups", () => {
 		// size, shift, offset, targetOffset, "CODE" / "DATA"
 		const jmp = [0x02, 0x00, 0x02, 0x00, 0x01, 0x00, 0x43, 0x4f, 0x44, 0x45];
 		const lda = [0x01, 0x08, 0x05, 0x00, 0x00, 0x00, 0x44, 0x41, 0x54, 0x41];
-		expect(assembler.linker.link(script, undefined, new Logger({ sink: new MemorySink(), enabled: false })).data).toEqual([...jmp, ...lda]);
+		expect(assembler.linker.link(script, new Logger({ sink: new MemorySink(), enabled: false })).data).toEqual([...jmp, ...lda]);
 	});
 
 	it("should record the fixups again on each assembly, not add to them", () => {
