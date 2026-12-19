@@ -67,7 +67,7 @@ export function moveEdits(
 }
 
 /** `path`, a relative path, written as `old` was: its leading `./` or `/`. */
-function styled(old: string, path: string): string {
+export function styled(old: string, path: string): string {
 	if (path.startsWith("../")) return path;
 	if (old.startsWith("./")) return `./${path}`;
 	if (old.startsWith("/")) return `/${path}`;
@@ -75,4 +75,4 @@ function styled(old: string, path: string): string {
 }
 
 /** A path as a string literal reads it: its quote and its backslashes escaped. */
-const escape = (path: string, quote: string) => path.replace(/[\\]/g, "\\\\").split(quote).join(`\\${quote}`);
+export const escape = (path: string, quote: string) => path.replace(/[\\]/g, "\\\\").split(quote).join(`\\${quote}`);

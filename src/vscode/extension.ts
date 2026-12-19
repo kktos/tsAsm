@@ -5,7 +5,8 @@
  *   a linker script's `.include` too, the projects' errors and warnings are in the Problems panel (projects.ts), and a
  *   name goes to its definition, its hover telling what it is (navigation.ts), the listing opens beside a file
  *   (listing-view.ts), a file is laid out in columns (format-provider.ts), and a file moved takes the paths to it
- *   along (move-provider.ts).
+ *   along (move-provider.ts); the files complete a path being typed, and a path whose file isn't there has quick fixes
+ *   (path-provider.ts).
  * * The colours are its grammars', the sources' and the linker scripts', built by grammar.ts.
  */
 
@@ -15,6 +16,7 @@ import { findFileLinks } from "./links";
 import { registerListing } from "./listing-view";
 import { registerMoves } from "./move-provider";
 import { registerNavigation } from "./navigation";
+import { registerPaths } from "./path-provider";
 import { Projects } from "./projects";
 
 export function activate(context: vscode.ExtensionContext) {
@@ -27,6 +29,7 @@ export function activate(context: vscode.ExtensionContext) {
 		...registerListing(projects),
 		...registerFormatting(projects),
 		...registerMoves(),
+		...registerPaths(),
 	);
 }
 
