@@ -206,6 +206,7 @@ After 4.16: the assembler reads the code in order, so a routine called with othe
 The extension is done in #213, in `editors/vscode`: syntax colouring of `.asm` files, its grammar built from the CPUs' mnemonics (`CPUHandler.mnemonics`), and links on the paths of `.include`, `.incbin` and `.define … from`. Its errors in the Problems panel are done in #215 (4.27); what else the editor can know of a source is in 4.28–4.36. The linker scripts' own language, `.linker.asm`, is done in #247. What's left here:
 
 - **Publishing** on the Marketplace, which needs a publisher account: today it's installed from a `.vsix`.
+- **Files moved:** the extension rewrites the paths in the sources when a file moves (#279). Not done: the project file's paths (4.43), a path in a macro body (relative to the file calling the macro, which only an assembly knows), and a move outside VS Code (`git mv`, the Finder), which the extension isn't told of: 4.45 fixes a path after the fact.
 - **A linker script's errors:** the extension assembles a project without linking it, so a script's errors (`Segment 'NOPE' not found.`) are only the CLI's, not in the Problems panel. To decide: link after each assembly, without writing the output.
 
 ### 4.28 VS Code: go to a definition, and hover
@@ -229,6 +230,34 @@ A constant of `input.symbols` (4.40) is located at the project file without a li
 The `.sym` file writes an instance of a struct (4.7) as any symbol: `portal = * as PortalState` in conan's level 3 is `PORTAL: var number = $7900`, without its struct, and nothing names `$7901`-`$7903`. The debugger, which reads the `.sym` file, then has no name for those bytes, where separate labels (`portalOff`) gave one per byte: converting a block of variables to a struct loses them. The struct itself is there, an object of its offsets (`PORTALSTATE: const object = {"on":0,"off":1,…}`).
 
 - **To decide, how the line says it:** the instance's struct in place of its type (`PORTAL: var PORTALSTATE = $7900`), after its value, or a line per field, as a `.proc`'s symbols follow its name (`PORTAL.OFF: var number = $7901`), which the debugger reads with no change, but one line per field and instance.
+
+### 4.43 VS Code: the project file's paths on a move
+
+Since #279 a moved file takes the paths of the sources to it along, but not the project file's: moving `main.asm` breaks `input.source`, and the project stops assembling. Same for `output.linker.script`, and for the outputs' paths when a folder moves (`output.object.path`, `output.listing.path`, …). The project file is relative to itself, and moving it changes all of them. Editing the YAML keeps its comments and layout only by editing the text: `js-yaml` doesn't give a key's position, so find the value's line as the extension's `keyLine` does for the schema's errors (`src/vscode/analysis.ts`), for a block mapping and a flow one. Same style rule as #279: a path keeps its `./` and its quotes.
+
+### 4.44 VS Code: path completion
+
+Typing inside the quotes of an `.include`, `.incbin` or `.define … from` lists the files and folders, relative to the file as the assembler reads the path (`links.ts`). Nothing completes a path today (`completion.ts` knows names, mnemonics and directives). To decide: which files (every one, or `.asm` for an `.include` and the others' extensions for `.incbin`), and a linker script's `.include`.
+
+### 4.45 VS Code: a quick fix for a file not found
+
+An `.include` of a file that isn't there is an error in the Problems panel with no way out. A quick fix (code action) could create the file, or point the path at a file with the same name elsewhere in the workspace: what's left after a move done outside VS Code (4.26), where the extension isn't told. To decide: what a path is rewritten to when several files have the name.
+
+### 4.46 VS Code: highlight a name's uses
+
+The cursor on a name highlights its other uses in the file (`registerDocumentHighlightProvider`). The symbol index has them already, as the references have: cheap.
+
+### 4.47 VS Code: who includes a file
+
+A view of the include tree: what a file includes and what includes it, in each project, from the assembly's `includeStack`. A call hierarchy gives the same for macros: who calls a macro, and what it calls. To decide: a tree view, VS Code's call hierarchy, or both.
+
+### 4.48 VS Code: a code lens on a definition
+
+Above a macro, a function or a label: `N references`, and for a label its address, from the index the extension has (Shift+F12's references, the address hints). To decide: whether it's too much on a line of its own, or set by a `tsasm.codeLens` setting.
+
+### 4.49 VS Code: rename a namespace or a segment
+
+F2 renames a symbol, a macro, a function (done), not a namespace or a segment: neither keeps where it's defined (4.28), and a namespace can be opened in several places. Comes after 4.28's "Namespaces and segments".
 
 ## 5. Documentation (REFERENCE.md)
 

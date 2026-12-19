@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **TODO 4.26** — Moving or renaming a file in VS Code left the `.include`, `.incbin` and `.define … from` paths pointing at it broken. _The extension rewrites them in the same undoable edit as the move, for a file or a folder, and the paths in a source that moved, which are relative to where it was. A path keeps its style: its `./` or `/`, its quote._
+
 - **TODO 4.32** — VS Code completion offered generic symbols for `.option` values. _Completion now offers option literals and inserts bare function names or `none` for `.option charmap`._
 
 - **TODO 1.85** — Included files started with character mapping disabled. _Each include now inherits the active `charmap`, and changes within the include apply to its nested includes until control returns to the includer._
