@@ -137,18 +137,6 @@ Symbols ignore case, properties don't: with `{ Id: 5 }`, `d[0].Id` works but `d[
 
 ## 4. Features (ideas)
 
-### 4.1 Default values for macro parameters
-
-As in JavaScript: `.macro m x, y = 2, z = 3`. Parameters with a default come last, after those without one, and are filled from the first: `m 1` gives `y = 2, z = 3`, `m 1, 5` gives `z = 3`. An argument can still not be empty (`m 1,,4` stays an error, see 1.23 in `CHANGELOG.md`).
-
-_Decided: an omitted argument is as if its default had been written at the call. The default's tokens are injected in its place, so it's evaluated at each call, where the macro uses it, like any argument (as MASM's `:=` and NASM's defaults do; not once at the definition, as Python does). Evaluating at the definition would break forward references in pass 1 (`y = BUFFER_END` defined later), and Python's surprise (one mutable default shared by the calls) doesn't apply to these values._
-
-- A default can use the parameters before it, as in JavaScript: `y = x*2`. They are substituted into its tokens with `substituteArgs`, as for a nested call. Using a later parameter is an error.
-- A default in `< >` is text, like a text argument: `y = <#5>`.
-- At the definition, only the form is checked: defaults come after the parameters without one, and the rest parameter has none. Nothing is evaluated there.
-- A default that changes between calls follows: with `count = 1`, `.macro m x = count`, `count = 2`, `m` gives 2. `x = *` is the address where `x` is used, so `.dw x, x` gives two addresses, as an explicit `m *` already does.
-- To note in REFERENCE.md: a default's symbols are resolved inside the macro, so a local of the body with the same name takes the place of the outer symbol. Explicit arguments already behave this way.
-
 ### 4.4 Bitwise NOT `~`
 
 `!5` is `0`, and `~` is an unexpected character: `mask ^ $FF` is the only way. `~` is also one of the chars `.option local.prefix` and `anon.marker` accept: as an operator, it would keep its meaning elsewhere, as `!` does.
@@ -251,6 +239,10 @@ VS Code's call hierarchy (F1, "Show Call Hierarchy") on a macro: who calls it, a
 ### 4.53 The listing shows a segment's size as 0
 
 `.sizeof(CODE)` (TODO 4.52, in the CHANGELOG) is patched in once pass 2 is over, after the listing lines were written: they show its bytes as 0. The `onEmit` option reports them so too. Patch them where they are reported, or list the line again.
+
+### 4.54 Text defaults for macro parameters
+
+A default can't be text (`.macro m x = {#5}`): the `{` opens the macro's body, and ends the line the parameters are read from, so it is never read as part of a default. Done 4.1 without it; an addressing mode as a default is an error when a call uses it.
 
 ## 5. Documentation (REFERENCE.md)
 

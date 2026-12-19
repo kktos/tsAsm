@@ -1,5 +1,6 @@
-import type { ScalarToken } from "../../shared/lexer/lexer.class";
+import type { ScalarToken, Token } from "../../shared/lexer/lexer.class";
 import { AsmError } from "../../utils/error.utils";
+import { nestingDelta } from "../../utils/token.utils";
 import type { DirectiveContext, DirectiveRuntime, IDirective } from "../directive.interface";
 
 export class MacroDirective implements IDirective {
@@ -34,7 +35,7 @@ export class MacroDirective implements IDirective {
 			throw error;
 		}
 
-		const { parameters, restParameter } = this.handleMacroParametersDefinition(directive);
+		const { parameters, defaults, restParameter } = this.handleMacroParametersDefinition(directive);
 
 		const bodyTokens = this.runtime.parser.getDirectiveBlockTokens(directive.value);
 		if (!bodyTokens) throw new Error(`Unterminated macro body for '${macroName}'.`);
@@ -48,6 +49,7 @@ export class MacroDirective implements IDirective {
 				? { scopes: this.runtime.symbolTable.captureNamespaceScopes(), currentLabel: context.currentLabel }
 				: undefined,
 			parameters,
+			defaults,
 			restParameter,
 			body: bodyTokens,
 			endPosition,
@@ -58,7 +60,13 @@ export class MacroDirective implements IDirective {
 
 		this.runtime.lister.directive(
 			directive,
-			`${written}(${parameters.join(", ")}${restParameter ? `${parameters.length ? ", " : ""}...${restParameter}` : ""})`,
+			`${written}(${[
+				...parameters.map((name, index) => {
+					const value = defaults[index];
+					return value ? `${name} = ${value.map((token) => token.raw ?? token.value).join("")}` : name;
+				}),
+				...(restParameter ? [`...${restParameter}`] : []),
+			].join(", ")})`,
 		);
 	}
 
@@ -93,6 +101,7 @@ export class MacroDirective implements IDirective {
 
 	private handleMacroParametersDefinition(directive: ScalarToken) {
 		const parameters: string[] = [];
+		const defaults: (Token[] | undefined)[] = [];
 		let restParameter: string | undefined;
 
 		const parameterTokens = this.runtime.parser.getInstructionTokens(directive);
@@ -122,7 +131,12 @@ export class MacroDirective implements IDirective {
 				}
 
 				if (token?.type === "IDENTIFIER") {
+					const value = this.readDefault(parameterTokens, paramIndex + 1, hasParentheses, token);
+					if (value) paramIndex += value.length + 1;
+					else if (defaults.some((previous) => previous))
+						throw AsmError.at(`Parameter '${token.raw ?? token.value}' needs a default: a parameter after one with a default has one too.`, token);
 					parameters.push(token.value);
+					defaults.push(value);
 				} else if (token?.type !== "COMMA") {
 					throw new Error("Unexpected token in the macro parameter list.");
 				}
@@ -134,6 +148,32 @@ export class MacroDirective implements IDirective {
 			// Ensure no trailing tokens exist
 			if (paramIndex < parameterTokens.length) throw new Error("Unexpected tokens at the end of the macro parameter list.");
 		}
-		return { parameters, restParameter };
+
+		// A default is the call's text, evaluated where the macro uses it: it can only know the parameters before it.
+		defaults.forEach((value, index) => {
+			const later = [...parameters.slice(index), ...(restParameter ? [restParameter] : [])];
+			const use = value?.find((token) => token.type === "IDENTIFIER" && later.includes(token.value));
+			if (use) throw AsmError.at(`The default of '${parameters[index]}' can only use the parameters before it, not '${use.raw ?? use.value}'.`, use);
+		});
+		return { parameters, defaults, restParameter };
+	}
+
+	/**
+	 * The default written after a parameter, `y = x*2`: its tokens up to the comma that ends it, outside ( ) and [ ]. None without `=`.
+	 * A `{` can't be in one: it opens the macro's body, and ends the line the parameters are read from.
+	 */
+	private readDefault(tokens: Token[], from: number, hasParentheses: boolean, parameter: Token): Token[] | undefined {
+		const equal = tokens[from];
+		if (equal?.type !== "OPERATOR" || equal.value !== "=") return undefined;
+		const value: Token[] = [];
+		let depth = 0;
+		for (let index = from + 1; index < tokens.length; index++) {
+			const token = tokens[index] as Token;
+			if (depth === 0 && (token.type === "COMMA" || (hasParentheses && token.type === "OPERATOR" && token.value === ")"))) break;
+			depth += nestingDelta(token);
+			value.push(token);
+		}
+		if (value.length === 0) throw AsmError.at(`Parameter '${parameter.raw ?? parameter.value}' has no default after its '='.`, equal);
+		return value;
 	}
 }

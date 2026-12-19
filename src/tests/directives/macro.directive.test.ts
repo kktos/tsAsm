@@ -1409,4 +1409,134 @@ m nope`),
 			expect(bytes(src)).toEqual([0x09, 0x4c, 0x00, 0x10]);
 		});
 	});
+	describe("Default values for parameters", () => {
+		const bytes = (src: string) => {
+			const { assembler } = setup();
+			assembler.assemble(src);
+			return assembler.link();
+		};
+		const failure = (src: string) => {
+			const { assembler } = setup();
+			try {
+				assembler.assemble(src);
+			} catch (error) {
+				return (error as Error).message;
+			}
+			return undefined;
+		};
+
+		it("fills the omitted arguments from their defaults, from the first", () => {
+			const src = `
+				.macro m x, y = 2, z = 3
+					.db x, y, z
+				.end
+					m 1
+					m 1, 5
+					m 1, 5, 6
+			`;
+			expect(bytes(src)).toEqual([1, 2, 3, 1, 5, 3, 1, 5, 6]);
+		});
+
+		it("accepts the parentheses form, for the definition and the call", () => {
+			const src = `
+				.macro m(x, y = 2) {
+					.db x, y
+				}
+					m(1)
+					m(1, 4)
+			`;
+			expect(bytes(src)).toEqual([1, 2, 1, 4]);
+		});
+
+		it("lets a default use the parameters before it", () => {
+			const src = `
+				.macro m x, y = x*2, z = x + y
+					.db x, y, z
+				.end
+					m 3
+					m 3, 1
+			`;
+			expect(bytes(src)).toEqual([3, 6, 9, 3, 1, 4]);
+		});
+
+		it("evaluates a default at each call, where the macro uses it", () => {
+			const src = `
+				count = 1
+				.macro m x = count
+					.db x
+				.end
+					m
+				count = 2
+					m
+					.db BUFFER_END
+				BUFFER_END = 7
+				.macro n y = BUFFER_END
+					.db y
+				.end
+					n
+			`;
+			expect(bytes(src)).toEqual([1, 2, 7, 7]);
+		});
+
+		it("reads * in a default where it's used", () => {
+			const src = `
+				.org $1000
+				.macro m x = *
+					nop
+					.dw x
+					nop
+					.dw x
+				.end
+					m
+					m *
+			`;
+			// The address where it's used, as an explicit \`m *\` gives.
+			expect(bytes(src)).toEqual([0xea, 0x01, 0x10, 0xea, 0x04, 0x10, 0xea, 0x07, 0x10, 0xea, 0x0a, 0x10]);
+		});
+
+		it("works with a rest parameter, which has none", () => {
+			const src = `
+				.macro m x, y = 9, ...rest
+					.db x, y, .len(rest)
+				.end
+					m 1
+					m 1, 2
+					m 1, 2, 3, 4
+			`;
+			expect(bytes(src)).toEqual([1, 9, 0, 1, 2, 0, 1, 2, 2]);
+		});
+
+		it("counts the arguments a call can pass", () => {
+			const base = `
+				.macro m x, y = 2, z = 3
+				.end
+			`;
+			expect(failure(`${base}\tm`)).toBe("Macro 'M' expects 1 to 3 arguments, but got 0.");
+			expect(failure(`${base}\tm 1, 2, 3, 4`)).toBe("Macro 'M' expects 1 to 3 arguments, but got 4.");
+			expect(failure(`.macro k x, ...r\n.end\n\tk`)).toBe("Not enough arguments for macro 'K'. Expected at least 1, but got 0.");
+		});
+
+		it("still refuses an empty argument", () => {
+			expect(failure(`.macro m x, y = 2, z = 3\n.end\n\tm 1,,4`)).toContain("argument 2 is empty");
+		});
+
+		it("needs a default for a parameter after one with a default", () => {
+			expect(failure(`.macro m x = 1, y\n.end`)).toBe("Parameter 'y' needs a default: a parameter after one with a default has one too.");
+		});
+
+		it("refuses a default that uses a later parameter, or its own", () => {
+			expect(failure(`.macro m x = y, y = 1\n.end`)).toBe("The default of 'X' can only use the parameters before it, not 'y'.");
+			expect(failure(`.macro m x = x\n.end`)).toBe("The default of 'X' can only use the parameters before it, not 'x'.");
+			expect(failure(`.macro m x = 1, ...r = 2\n.end`)).toBeDefined();
+		});
+
+		it("refuses an '=' without a default", () => {
+			expect(failure(`.macro m x =\n.end`)).toBe("Parameter 'x' has no default after its '='.");
+		});
+
+		it("refuses a default that is an addressing mode, at the call that uses it", () => {
+			const message = failure(`.macro m x = #5\n.end\n\tm`);
+			expect(message).toContain("is an addressing mode, not an expression");
+		});
+	});
 });

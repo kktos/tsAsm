@@ -99,44 +99,34 @@ export class MacroHandler {
 		const macroArgs = new Map<string, Token[]>();
 
 		// Argument validation and mapping
+		const required = definition.defaults.filter((value) => !value).length;
+		const { parameters } = definition;
+		if (passedArgsArray.length < required)
+			throw definition.restParameter
+				? AsmError.at(`Not enough arguments for macro '${macroName}'. Expected at least ${required}, but got ${passedArgsArray.length}.`, macroToken)
+				: new Error(`Macro '${macroName}' expects ${this.expected(required, parameters.length)}, but got ${passedArgsArray.length}.`);
+		if (!definition.restParameter && passedArgsArray.length > parameters.length)
+			throw new Error(`Macro '${macroName}' expects ${this.expected(required, parameters.length)}, but got ${passedArgsArray.length}.`);
+
+		// An omitted argument is its default, as if written at the call: it can use the parameters before it.
+		const defaulted: Token[][] = [];
+		parameters.forEach((param, index) => {
+			const argTokens = passedArgsArray[index] ?? this.defaultArgument(definition, index, macroArgs, macroToken);
+			if (index >= passedArgsArray.length) defaulted.push(argTokens);
+			macroArgs.set(param.toUpperCase(), argTokens);
+		});
+
 		if (definition.restParameter) {
-			if (passedArgsArray.length < definition.parameters.length)
-				throw AsmError.at(
-					`Not enough arguments for macro '${macroName}'. Expected at least ${definition.parameters.length}, but got ${passedArgsArray.length}.`,
-					macroToken,
-				);
-
-			// Map regular parameters
-			definition.parameters.forEach((param, index) => {
-				const argTokens = passedArgsArray[index] || [];
-				macroArgs.set(param.toUpperCase(), argTokens);
-			});
-
-			// Map rest parameter
-			const restArgs = passedArgsArray.slice(definition.parameters.length);
-
 			const arrayToken: Token = {
 				type: "ARRAY",
 				line: macroToken.line,
 				column: macroToken.column,
-				value: restArgs,
+				value: passedArgsArray.slice(parameters.length),
 			};
-
 			macroArgs.set(definition.restParameter, [arrayToken]);
-		} else {
-			// Original logic for fixed arguments
-			if (passedArgsArray.length !== definition.parameters.length)
-				throw new Error(
-					`Macro '${macroName}' expects ${definition.parameters.length} argument${definition.parameters.length === 1 ? "" : "s"}, but got ${passedArgsArray.length}.`,
-				);
-
-			definition.parameters.forEach((param, index) => {
-				const argTokens = passedArgsArray[index] || [];
-				macroArgs.set(param.toUpperCase(), argTokens);
-			});
 		}
 
-		passedArgsArray.forEach((argTokens) => this.checkValueArgument(macroName, argTokens));
+		[...passedArgsArray, ...defaulted].forEach((argTokens) => this.checkValueArgument(macroName, argTokens));
 
 		// Create a clean copy of the body tokens with updated line numbers.
 		const copyBodyToken = (token: Token): Token => {
@@ -169,6 +159,22 @@ export class MacroHandler {
 				restoreOptions?.();
 			},
 		});
+	}
+
+	/** `1`, `1 to 3` or `3`, with the unit: how many arguments a macro takes. */
+	private expected(required: number, total: number): string {
+		const count = required === total ? `${total}` : `${required} to ${total}`;
+		return `${count} argument${total === 1 ? "" : "s"}`;
+	}
+
+	/**
+	 * The argument an omitted parameter gets: its default's tokens, located at the call. The parameters before it are replaced
+	 * by their arguments, as in a nested call, but its other symbols are the macro's, not the caller's.
+	 */
+	private defaultArgument(definition: MacroDefinition, index: number, macroArgs: Map<string, Token[]>, macroToken: ScalarToken): Token[] {
+		const { line, column } = macroToken;
+		const tokens = (definition.defaults[index] as Token[]).map((token) => ({ ...token, line, column }));
+		return this.substituteArgs ? this.substituteArgs(tokens, macroArgs) : tokens;
 	}
 
 	/**

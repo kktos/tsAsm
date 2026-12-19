@@ -741,6 +741,19 @@ The arguments can also be written in parentheses, the `(` glued to the macro nam
 
 An argument can't be empty: `copy 1,` or `m 1,,2` is an error. Empty text is written `{}`.
 
+A parameter can have a default, written `name = value`, as in JavaScript. The parameters with a default come last, after those without one, and an omitted argument is its default: `m 1` gives `y = 2, z = 3` and `m 1, 5` gives `z = 3`, in `.macro m x, y = 2, z = 3`. A default can't be skipped to give a later one: `m 1,,4` is still an error.
+
+```as
+.macro box w, h = w, area = w*h
+    .db w, h, area
+.end
+
+    box 4        ; 4, 4, 16
+    box 4, 2     ; 4, 2, 8
+```
+
+A default is as if written at the call: it's evaluated where the macro uses it, at each call, so it can be a symbol defined later or one that changes (`x = *` is the address where `x` is used, as with `m *`). It can use the parameters before it, not the ones after it nor its own. Its symbols are resolved inside the macro, so a symbol of the body with the same name takes the place of one outside, as for an argument. A default can't be empty text or an addressing mode (`x = #5` is an error when a call uses it); the rest parameter has none.
+
 A last parameter written `...name` collects the remaining arguments into an array:
 
 ```as

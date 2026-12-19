@@ -10,6 +10,8 @@ export interface MacroDefinition {
 	/** The named scopes where a qualified macro's body resolves its names. */
 	definitionScope?: NameLookupScope;
 	parameters: string[];
+	/** The default of each parameter, aligned with `parameters`: none for a parameter that must be passed. Injected at the call, as written. */
+	defaults: (Token[] | undefined)[];
 	restParameter?: string;
 	body: Token[];
 	endPosition: number;
