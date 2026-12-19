@@ -33,6 +33,14 @@ export interface Diagnostic extends Place {
 	related: (Place & { message: string })[];
 }
 
+/** An `.include` directive: the file it's in, the file it reads, and where it is (1-based), all absolute. */
+export interface IncludeEdge {
+	from: string;
+	to: string;
+	line: number;
+	column: number;
+}
+
 export interface Analysis {
 	/** Every file the assembly read, or tried to, the project file too: a change to one of them assembles again. */
 	files: Set<string>;
@@ -43,6 +51,10 @@ export interface Analysis {
 	sources: Set<string>;
 	/** The files it read statements from, the data a `.define … from` reads left out: the files to format. */
 	statementFiles?: Set<string>;
+	/** The source file, absolute: the root of the include tree. */
+	source?: string;
+	/** The `.include` directives pass 2 read, each in its file: what includes what. */
+	includes?: IncludeEdge[];
 	/** The CPU the source starts with, from the project file. */
 	cpu?: string;
 	/** Where the CLI writes the listing, from the project file: what the listing's tab is named. */
@@ -88,6 +100,7 @@ export function analyse(projectPath: string, files: Files): Analysis {
 	let index: SymbolIndex | undefined;
 	let statementFiles: Set<string> | undefined;
 	let cpu: string | undefined;
+	const includes: IncludeEdge[] = [];
 	try {
 		// Located as the source's files are, relative to its directory: the project file's symbols are defined in it.
 		const options = projectOptions(conf, new Logger({ sink: warnings, enabled: false }), relative(handler.basedir, projectPath));
@@ -99,6 +112,14 @@ export function analyse(projectPath: string, files: Files): Analysis {
 			const lines = read.get(file) ?? new Set<number>();
 			read.set(file, lines);
 			lines.add(lineNumber(line));
+		};
+		options.onInclude = ({ file, site }) => {
+			includes.push({
+				from: join(handler.basedir, site.file ?? sourceName),
+				to: join(handler.basedir, file),
+				line: lineNumber(site.line),
+				column: site.column ?? 1,
+			});
 		};
 		new Assembler(projectCpus(), handler, options).assemble(source);
 		const path = (file: string | undefined) => (file ? join(handler.basedir, file) : sourcePath);
@@ -112,7 +133,7 @@ export function analyse(projectPath: string, files: Files): Analysis {
 	}
 	for (const warning of warnings.warnings) report.add(warning, handler.basedir, sourcePath);
 	const sources = new Set(reader.textPaths().filter((path) => path !== projectPath));
-	const analysis: Analysis = { files: reader.paths, diagnostics: report.diagnostics, sources };
+	const analysis: Analysis = { files: reader.paths, diagnostics: report.diagnostics, sources, source: sourcePath, includes };
 	if (index) analysis.index = index;
 	if (statementFiles) analysis.statementFiles = statementFiles;
 	if (cpu) analysis.cpu = cpu;

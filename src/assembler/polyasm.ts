@@ -114,6 +114,7 @@ export class Assembler {
 	private readonly onEmit: AssemblerOptions["onEmit"];
 	private readonly onListing: AssemblerOptions["onListing"];
 	private readonly onStatement: AssemblerOptions["onStatement"];
+	private readonly onInclude: AssemblerOptions["onInclude"];
 
 	public expressionEvaluator: ExpressionEvaluator;
 	public directiveHandler: DirectiveHandler;
@@ -142,6 +143,7 @@ export class Assembler {
 		this.onEmit = options?.onEmit;
 		this.onListing = options?.onListing;
 		this.onStatement = options?.onStatement;
+		this.onInclude = options?.onInclude;
 		this.initialOptions = withDefaultOptions(options?.options);
 		this.currentOptions = { ...this.initialOptions };
 		this.fileHandler = fileHandler;
@@ -220,6 +222,9 @@ export class Assembler {
 			lineLabel: (directive) => (this.lastGlobalLabel && this.lastGlobalLabelLine === directive.line ? this.lastGlobalLabel : undefined),
 			definitionSite: (position) => this.errorLocator.definitionSite(position),
 			includeSites: (position) => this.errorLocator.includeSites(position),
+			included: (file, [site]) => {
+				if (this.pass === 2 && site) this.onInclude?.({ file, site });
+			},
 		};
 		this.directiveHandler = new DirectiveHandler(this, runtime);
 

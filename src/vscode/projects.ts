@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 import * as vscode from "vscode";
 import { scanBlocks } from "../cli/format/blocks";
 import type { AddressHint } from "./addresses";
-import { type Analysis, analyse, type Diagnostic, type Files, isProjectFile } from "./analysis";
+import { type Analysis, analyse, type Diagnostic, type Files, type IncludeEdge, isProjectFile } from "./analysis";
 import type { ListingLine } from "./listing";
 import type { NamespaceDeclaration } from "./outline";
 import type { Place } from "./places";
@@ -118,6 +118,11 @@ export class Projects implements vscode.Disposable {
 		const namespaces = [...new Set(projects.flatMap(([project]) => this.namespaces.get(project) ?? []))];
 		const cpu = projects.map(([, analysis]) => analysis.cpu).find((name) => name !== undefined);
 		return cpu === undefined ? { definitions, namespaces } : { cpu, definitions, namespaces };
+	}
+
+	/** Each project's include graph, from its last assembly: its source, and the `.include` directives it read. */
+	includeGraphs(): { project: string; source: string; edges: IncludeEdge[] }[] {
+		return [...this.analyses].flatMap(([project, { source, includes }]) => (source && includes ? [{ project, source, edges: includes }] : []));
 	}
 
 	/** The projects that read statements from `uri`: the project file's path, and the files it reads statements from. */

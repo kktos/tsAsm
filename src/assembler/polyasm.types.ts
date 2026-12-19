@@ -1,7 +1,7 @@
 import type { DirectiveContext } from "../directives/directive.interface";
 import type { Logger } from "../helpers/logger.class";
 import type { Token } from "../shared/lexer/lexer.class";
-import type { DefinitionSite, SourceLocation } from "../utils/error.utils";
+import type { DefinitionSite, IncludeSite, SourceLocation } from "../utils/error.utils";
 import type { Options } from "./options";
 import type { RelocValue } from "./reloc-value.class";
 import type { SymbolValue } from "./symbol.class";
@@ -124,6 +124,19 @@ export interface AssemblerOptions {
 	 * macro body is told each time it's read, a function's body each time it runs. Without it, nothing is kept for it.
 	 */
 	onStatement?: (site: DefinitionSite) => void;
+	/**
+	 * Pass 2 calls it for each `.include` that enters its file, as an editor needs to show what includes what: the file
+	 * read, and the directive's place. A file skipped by its `.once` is not told. Without it, nothing is kept for it.
+	 */
+	onInclude?: (inclusion: Inclusion) => void;
+}
+
+/** An `.include` that read a file: see `AssemblerOptions.onInclude`. */
+export interface Inclusion {
+	/** The file read, as the assembler names it: relative to the source's directory. */
+	file: string;
+	/** The `.include` directive: in a macro body, its line in the macro's file. A file of `undefined` is the source. */
+	site: IncludeSite;
 }
 
 /** A line of the listing: see `AssemblerOptions.onListing`. */

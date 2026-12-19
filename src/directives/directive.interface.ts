@@ -57,4 +57,6 @@ export interface DirectiveRuntime {
 	definitionSite: (position: { line: number | string; column: number }) => DefinitionSite;
 	/** Where an `.include` at `position` is, for the include chain of the file it reads: see `StreamManager.startNewStream`. */
 	includeSites: (position: { line: number | string; column: number }) => IncludeStack;
+	/** Pass 2: tells the assembler's `onInclude` that an `.include` entered `file`, from `sites` (see `includeSites`). */
+	included?: (file: string, sites: IncludeStack) => void;
 }
