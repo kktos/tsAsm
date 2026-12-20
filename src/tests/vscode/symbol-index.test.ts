@@ -168,6 +168,36 @@ describe("VS Code hover", () => {
 		);
 	});
 
+	it("shows the doc block at a macro's definition in an included file", () => {
+		const macros = `/**
+ * Clears a byte.
+ * @param addr - Address to clear.
+ * @in X - Starting offset.
+ * @out A - Zero.
+ */${MACROS}`;
+		const docsIndex = analyseFiles({ "/p/proj.yaml": PROJECT, "/p/src/main.asm": MAIN, "/p/src/macros.asm": macros }).index as SymbolIndex;
+		const text = hoverText(docsIndex.at("/p/src/main.asm", 5, 2), relative, (file) => (file === "/p/src/macros.asm" ? macros : undefined));
+		expect(text).toContain("Clears a byte.");
+		expect(text).toContain("**Parameters**\n\n- `addr` — Address to clear.");
+		expect(text).toContain("**Inputs**\n\n- `X` — Starting offset.");
+		expect(text).toContain("**Outputs**\n\n- `A` — Zero.");
+		expect(text).toContain("Defined in `src/macros.asm:7`.");
+	});
+
+	it.each([
+		"/* Ordinary comment. */\n",
+		"/** Separated by a blank line. */\n\n",
+		"; /** Inside a line comment. */\n",
+		"/* Outer comment.\n/** Inside a block comment. */\n",
+		".db 0 /** Following code on the same line. */\n",
+	])("leaves the macro hover alone after %j", (comment) => {
+		const macros = comment + MACROS.trimStart();
+		const docsIndex = analyseFiles({ "/p/proj.yaml": PROJECT, "/p/src/main.asm": MAIN, "/p/src/macros.asm": macros }).index as SymbolIndex;
+		const macro = docsIndex.at("/p/src/main.asm", 5, 2);
+		expect(macro).toHaveLength(1);
+		expect(hoverText(macro, relative, () => macros)).toBe(hoverText(macro, relative));
+	});
+
 	it("tells five symbols at most", () => {
 		const [entry] = entries(5, 9) as [IndexEntry];
 		const many = [1, 2, 3, 4, 5, 6, 7].map((value) => ({ ...entry, symbol: { ...entry.symbol, value } }));

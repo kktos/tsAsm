@@ -69,6 +69,11 @@ export class Projects implements vscode.Disposable {
 		for (const disposable of this.disposables) disposable.dispose();
 	}
 
+	/** The current source, including unsaved edits to an open file. */
+	readSource(file: string): string | undefined {
+		return readText(editorFiles(), file);
+	}
+
 	/** What the name at `position` refers to, in every project that has the file. */
 	entriesAt(uri: vscode.Uri, position: vscode.Position): IndexEntry[] {
 		return [...this.indexes.values()].flatMap((index) => index.at(uri.fsPath, position.line + 1, position.character + 1));

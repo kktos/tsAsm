@@ -29,6 +29,7 @@ import { distinctEntries, hoverText } from "./symbol-index";
 const SELECTOR = { language: "tsasm" };
 
 export function registerNavigation(projects: Projects): vscode.Disposable[] {
+	const readSource = (file: string) => projects.readSource(file);
 	// The language, from the assembler's code: built once, when first asked for.
 	let lang: Language | undefined;
 	const sourceContext = (document: vscode.TextDocument, position: vscode.Position): SourceContext => {
@@ -57,10 +58,15 @@ export function registerNavigation(projects: Projects): vscode.Disposable[] {
 			SELECTOR,
 			{
 				provideSignatureHelp(document, position) {
-					const signature = signatureAt(sourceContext(document, position));
+					const signature = signatureAt(sourceContext(document, position), readSource);
 					if (!signature) return undefined;
-					const information = new vscode.SignatureInformation(signature.label, signature.documentation);
-					information.parameters = signature.parameters.map((offsets) => new vscode.ParameterInformation(offsets));
+					const { documentation, parameterDocumentation } = signature;
+					const summary = documentation && parameterDocumentation ? new vscode.MarkdownString(documentation) : documentation;
+					const information = new vscode.SignatureInformation(signature.label, summary);
+					information.parameters = signature.parameters.map((offsets, index) => {
+						const description = parameterDocumentation?.[index];
+						return new vscode.ParameterInformation(offsets, description ? new vscode.MarkdownString(description) : undefined);
+					});
 					const help = new vscode.SignatureHelp();
 					help.signatures = [information];
 					help.activeSignature = 0;
@@ -170,7 +176,7 @@ export function registerNavigation(projects: Projects): vscode.Disposable[] {
 				const entries = distinctEntries(projects.entriesAt(document.uri, position));
 				const [first] = entries;
 				if (!first) return undefined;
-				const text = hoverText(entries, (file) => vscode.workspace.asRelativePath(file));
+				const text = hoverText(entries, (file) => vscode.workspace.asRelativePath(file), readSource);
 				return new vscode.Hover(new vscode.MarkdownString(text), range(first.place));
 			},
 		}),

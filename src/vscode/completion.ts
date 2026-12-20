@@ -12,6 +12,7 @@ import { isOptionName, optionValueChoices } from "../assembler/options";
 import { type Block, scanBlocks } from "../cli/format/blocks";
 import { blankComments } from "../cli/format/comments";
 import type { Cpu, Language, SystemFunction } from "./language";
+import { macroDocs, type ReadSource } from "./macro-docs";
 import { type IndexEntry, valueText } from "./symbol-index";
 
 export type CompletionKind =
@@ -381,6 +382,8 @@ export interface Signature {
 	/** The parameter the cursor is at. */
 	active: number;
 	documentation?: string;
+	/** Macro parameter documentation, in the signature's parameter order. */
+	parameterDocumentation?: (string | undefined)[];
 }
 
 /** A signature from its name and its parameters' texts, `open` and `close` around them. */
@@ -405,7 +408,7 @@ function systemSignature(fn: SystemFunction, write: (name: string) => string = (
 }
 
 /** The signature of the call the cursor is in, and its parameter there: a function's in `( )`, a macro's in its operands. */
-export function signatureAt(context: SourceContext): Signature | undefined {
+export function signatureAt(context: SourceContext, readSource?: ReadSource): Signature | undefined {
 	const { inComment, inString, statement } = lineBefore(context);
 	if (inComment || inString) return undefined;
 	const namedFunction = (name: string) =>
@@ -435,7 +438,7 @@ export function signatureAt(context: SourceContext): Signature | undefined {
 			const fn = namedFunction(short);
 			if (fn) return withActive(signature(fn.written, [...(fn.symbol.parameters ?? [])], "(", ")"), call.commas);
 			const macro = macros.get(name[0].toUpperCase());
-			if (macro) return withActive(signature(macro.label, [...(macro.entry.symbol.parameters ?? [])], "(", ")"), call.commas);
+			if (macro) return macroSignature(macro, "(", ")", call.commas, readSource);
 		}
 	}
 
@@ -457,7 +460,31 @@ export function signatureAt(context: SourceContext): Signature | undefined {
 		else if (char === ")" || char === "]") depth--;
 		else if (char === "," && depth === 0) commas++;
 	}
-	return withActive(signature(`${macro.label} `, [...(macro.entry.symbol.parameters ?? [])], "", ""), commas);
+	return macroSignature(macro, " ", "", commas, readSource);
+}
+
+function macroSignature(
+	{ entry, label }: { entry: IndexEntry; label: string },
+	open: string,
+	close: string,
+	active: number,
+	readSource?: ReadSource,
+): Signature {
+	const parameters = [...(entry.symbol.parameters ?? [])];
+	const result = withActive(signature(label, parameters, open, close), active);
+	const docs = macroDocs(entry.target, readSource);
+	if (docs) {
+		if (docs.summary) result.documentation = docs.summary;
+		result.parameterDocumentation = parameters.map((parameter) => {
+			const name = parameter
+				.replace(/^\.\.\./, "")
+				.split("=", 1)[0]
+				?.trim()
+				.toUpperCase();
+			return docs.tags.param.find((doc) => doc.name.toUpperCase() === name)?.description;
+		});
+	}
+	return result;
 }
 
 /** The signature with its parameter at `index`: the last for a rest parameter, `...args`. */
