@@ -115,6 +115,20 @@ The symbols come from the last assembly that succeeded, with their values. A fun
 
 Signature help shows a call's parameters, the one at the cursor highlighted: a system function's (`.pad(value, width, fill?)`), a function's, a macro's, in parentheses or as operands (`clear addr, ...rest`).
 
+To document a macro, put a `/** … */` block on its own lines directly above `.macro`, with no blank line between them. The hover shows the summary and any `@param`, `@in`, and `@out` entries. Signature help shows the summary and the `@param` description for the current argument. Descriptions can span several lines and use Markdown.
+
+```asm
+/**
+ * Reads a word into a length-prefixed buffer.
+ * @param destination - Buffer address.
+ * @in Y - Starting offset.
+ * @out C - Clear on success.
+ */
+.macro readWord destination
+    ; …
+.end
+```
+
 ## Rename
 
 F2 renames a symbol where the last assembly read it: its definition, each assignment of a variable, its references. A qualified name, `gfx::sprite`, gets its name renamed, not its namespace, and a local label keeps its prefix, typed with the new name or not. Every place gets the new name as typed: names don't care about case.

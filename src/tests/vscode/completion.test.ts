@@ -219,6 +219,24 @@ describe("VS Code signature help", () => {
 		expect(help("here:\tclear(1, |")).toBe("clear(addr, ...rest) @ ...rest");
 	});
 
+	it("looks up macro documentation by parameter name for either call syntax", () => {
+		const main = `/**
+ * Writes bytes.
+ * @param REST - Extra bytes.
+ * @param addr - Address to write to.
+ *   Can be a label.
+ */
+.macro clear addr, ...rest
+.end
+`;
+		for (const call of ["\tclear $10, 1, |", "\tclear($10, 1, |"]) {
+			const signature = signatureAt(context(call, main), () => main);
+			expect(signature?.documentation).toBe("Writes bytes.");
+			expect(signature?.parameterDocumentation).toEqual(["Address to write to.\n  Can be a label.", "Extra bytes."]);
+			expect(signature?.active).toBe(1);
+		}
+	});
+
 	it("shows a macro parameter's default as written, with the parameter's spelling", () => {
 		const source = ".macro Box w, h = w, area = (w*h)\n.end\n";
 		expect(signatureAt(context("\tBox 1, |", source))?.label).toBe("Box w, h = w, area = (w*h)");

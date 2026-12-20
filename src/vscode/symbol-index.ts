@@ -12,6 +12,7 @@ import type { SymbolValue } from "../assembler/symbol.class";
 import { getHex } from "../utils/hex.util";
 import type { AddressHint } from "./addresses";
 import type { ListingLine } from "./listing";
+import { macroDocs, macroDocsMarkdown, type ReadSource } from "./macro-docs";
 import type { Place } from "./places";
 
 /** A name in a file: `place` is where it's written, `target` where what it refers to is defined, the same for a definition. */
@@ -237,7 +238,7 @@ const MAX_SYMBOLS = 5;
  * The hover of a name, in Markdown: each thing it refers to (a name in a macro body can refer to a symbol of each
  * call), its kind, its value, and where it's defined, `relative` writing a file's path.
  */
-export function hoverText(entries: IndexEntry[], relative: (file: string) => string): string {
+export function hoverText(entries: IndexEntry[], relative: (file: string) => string, readSource?: ReadSource): string {
 	const blocks = entries.slice(0, MAX_SYMBOLS).map((entry) => {
 		const { symbol, definition, target, written } = entry;
 		const scope = symbol.namespace && /^(macro|function|proc) /.test(symbol.namespace) ? symbol.namespace : undefined;
@@ -252,6 +253,9 @@ export function hoverText(entries: IndexEntry[], relative: (file: string) => str
 		}
 		const lines = ["```tsasm", code, "```"];
 		if (scope) lines.push(`In ${scope}.`);
+		const docs = symbol.kind === "macro" ? macroDocs(target, readSource) : undefined;
+		const markdown = docs && macroDocsMarkdown(docs);
+		if (markdown) lines.push("", markdown, "");
 		if (!definition) lines.push(`Defined in \`${relative(target.file)}:${target.line}\`.`);
 		return lines.join("\n");
 	});

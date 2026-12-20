@@ -10,16 +10,25 @@
  */
 export function blankComments(source: string, commentChar = ";"): string {
 	let text = "";
+	let cursor = 0;
+	for (const { start, end } of commentRanges(source, commentChar)) {
+		text += source.slice(cursor, start) + source.slice(start, end).replace(/[^\n]/g, " ");
+		cursor = end;
+	}
+	return text + source.slice(cursor);
+}
+
+/** The source's comment spans, with `end` after the last character. */
+export function* commentRanges(source: string, commentChar = ";"): Generator<{ start: number; end: number }> {
 	let quote: string | undefined;
 	for (let i = 0; i < source.length; i++) {
 		const char = source[i] as string;
 		if (quote) {
 			if (char === "\\" && source[i + 1] !== "\n") {
-				text += char + (source[++i] ?? "");
+				i++;
 				continue;
 			}
 			if (char === quote || char === "\n") quote = undefined;
-			text += char;
 			continue;
 		}
 		if (char === '"' || char === "'") quote = char;
@@ -27,11 +36,8 @@ export function blankComments(source: string, commentChar = ";"): string {
 			const block = source.startsWith("/*", i);
 			const end = block ? source.indexOf("*/", i + 2) : source.indexOf("\n", i);
 			const stop = end < 0 ? source.length : block ? end + 2 : end;
-			text += source.slice(i, stop).replace(/[^\n]/g, " ");
+			yield { start: i, end: stop };
 			i = stop - 1;
-			continue;
 		}
-		text += char;
 	}
-	return text;
 }
