@@ -244,6 +244,16 @@ VS Code's call hierarchy (F1, "Show Call Hierarchy") on a macro: who calls it, a
 
 A default can't be text (`.macro m x = {#5}`): the `{` opens the macro's body, and ends the line the parameters are read from, so it is never read as part of a default. Done 4.1 without it; an addressing mode as a default is an error when a call uses it.
 
+### 4.55 Checked macro parameters
+
+Proposal: optional `name: type` annotations in either declaration form, for example `.macro readWord destination: addr16` or `.macro readWord(destination: addr16)`. The call is still `readWord KEY`. Start with unsigned integer widths such as `u8` and `u16`, and consider `addr16` for a 16-bit address. An `addr16` accepts an absolute integer in `$0000..$FFFF`. Decide how to accept a whole relocatable address and enforce the range when its placement is known.
+
+- **Binding:** evaluate an annotated argument once at the call's address and in the argument's scope. Check it even when the body never uses it or only uses it in an untaken branch. The first checked binding fixes the value of `*` at that call. Unannotated arguments keep their existing evaluation at each use, including raw operands such as `{table,x}`.
+- **Defaults and rest parameters:** bind left to right. In `.macro box w: u16, h: u16 = w, area: u16 = w*h`, an omitted argument is evaluated and checked before the body runs. A checked default can use earlier parameters and symbols available at the call, but cannot depend on a local defined in the body. If `w` is unannotated, the checked default evaluates its expression at the call, while direct uses of `w` in the body still evaluate where they appear. In `.macro words ...values: u16`, check each rest argument.
+- **Forwarding:** pass a bound value through unchanged. A receiving checked parameter applies its own constraint, so a `u16` value of `$1234` forwarded to `u8` is an error. An unannotated parameter can forward an expression to the first checked parameter that evaluates it. Point a failed check at the original argument and identify the receiving macro and parameter.
+- **Forward references:** defer binding and validation until the value is known, retaining the call site for evaluation and diagnostics. This also applies to dependent defaults and forwarded values. An undefined symbol is still an error when the parameter is unused. Layout-sensitive uses such as `.repeat count` still follow the assembler's existing pass rules.
+- **VS Code:** show annotated parameters in hover and signature help alongside the existing `@param`, `@in` and `@out` documentation (4.56, #289).
+
 ## 5. Documentation (REFERENCE.md)
 
 ### 5.5 CPUs
