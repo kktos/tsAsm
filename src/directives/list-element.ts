@@ -12,7 +12,7 @@ export type ListElement = { tokens: Token[]; values: (SymbolValue | null)[] };
  * `...array` gives each of the array's elements, as if they were written there (`.db 1, ...table, 2`).
  * For a spread, `tokens` starts with the `...`, so an error about one of its elements points there.
  */
-export function readListElement(runtime: DirectiveRuntime, directive: ScalarToken, context: DirectiveContext): ListElement {
+export function readListElement(runtime: DirectiveRuntime, directive: ScalarToken, context: DirectiveContext, acceptsEnum = false): ListElement {
 	const { parser, evaluator } = runtime;
 
 	const spread = parser.is("REST_OPERATOR") ? (parser.next() as Token) : undefined;
@@ -21,7 +21,7 @@ export function readListElement(runtime: DirectiveRuntime, directive: ScalarToke
 
 	if (exprTokens.length === 0) throw AsmError.at(`.${directive.value}: '...' must be followed by an array.`, spread);
 
-	const value = evaluator.evaluate(exprTokens, context);
+	const value = acceptsEnum ? evaluator.evaluateEnumSpread(exprTokens, context) : evaluator.evaluate(exprTokens, context);
 	// Not known yet (pass 1): its number of elements is needed to place what follows.
 	if (value === null)
 		throw AsmError.at(

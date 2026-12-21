@@ -88,13 +88,15 @@ sprite:	rts
 	});
 
 	it("colours enum members and constants as readonly, leaving a computed name's string to the grammar", () => {
-		const source = ['.const "bias" = 8', ".enum Color", "red = bias", ".end", ".const limit = Color::red", ".db limit"].join("\n");
+		const source = ['.const "bias" = 8', ".enum Color", "red = bias", ".end", ".const limit = Color::red", ".db limit, ...Color"].join("\n");
 		expect(tokens(source)).toEqual([
+			"2:7 Color enum declaration",
 			"3:1 red variable declaration readonly",
 			"3:7 bias variable readonly",
 			"5:8 limit variable declaration readonly",
 			"5:23 red variable readonly",
 			"6:5 limit variable readonly",
+			"6:15 Color enum",
 		]);
 	});
 });

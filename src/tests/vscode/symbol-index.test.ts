@@ -57,6 +57,20 @@ function at(line: number, column: number, file = "/p/src/main.asm") {
 }
 
 describe("VS Code symbol index", () => {
+	it("links an enum spread to its declaration in an included file and shows its values in hover", () => {
+		const main = "/p/src/main.asm";
+		const enums = "/p/src/enums.asm";
+		const { index } = analyseFiles({
+			"/p/proj.yaml": PROJECT,
+			[main]: '.include "enums.asm"\n.db ...color\n',
+			[enums]: ".enum Color { red = 5, black = 0, alias = red }\n",
+		});
+		const entries = index?.at(main, 2, 9) ?? [];
+		expect(entries).toMatchObject([{ definition: false, symbol: { kind: "enum" }, target: { file: enums, line: 1, column: 7, endColumn: 12 } }]);
+		expect(hoverText(entries, (file) => file)).toContain("enum Color = [5,0,5]");
+		expect(index?.at(enums, 1, 8)).toMatchObject([{ definition: true, symbol: { kind: "enum" } }]);
+	});
+
 	it("finds a name used, and the name of its definition", () => {
 		expect(at(5, 9)).toEqual(["8-13 REF variable count -> main.asm:3:1-6"]);
 		expect(at(8, 6)).toEqual(["6-11 REF label :loop -> main.asm:7:1-6"]);
@@ -182,6 +196,45 @@ describe("VS Code hover", () => {
 		expect(text).toContain("**Inputs**\n\n- `X` — Starting offset.");
 		expect(text).toContain("**Outputs**\n\n- `A` — Zero.");
 		expect(text).toContain("Defined in `src/macros.asm:7`.");
+	});
+
+	it.each([
+		[".proc draw\n    rts\n.end", "jsr draw", "draw"],
+		[".procedure draw\n    rts\n.end", "jsr draw", "draw"],
+		["draw .proc\n    rts\n.end", "jsr draw", "draw"],
+		[".struct Sprite\n    x .byte\n.end", ".res Sprite", "Sprite"],
+		[".fn scale(value) = value * 2", ".db scale(3)", "scale"],
+		[".function scale(value) = value * 2", ".db scale(3)", "scale"],
+		["draw: rts", "jsr draw", "draw"],
+		["draw rts", "jsr draw", "draw"],
+		[":draw rts", "bne :draw", ":draw"],
+		[": rts", "bne :-", ":-"],
+	])("shows tags for %s at the definition and at a reference", (declaration, reference, name) => {
+		const file = "/p/src/main.asm";
+		const docs = "/**\n * Symbol summary.\n * @param value - Original value.\n * @in X - Offset.\n * @out A - Result.\n */";
+		const source = `start:\n${docs}\n${declaration}\n${reference}\n`;
+		const { index } = analyseFiles({ "/p/proj.yaml": PROJECT, [file]: source });
+		const refLine = source.trimEnd().split("\n").length;
+		const ref = index?.at(file, refLine, reference.indexOf(name) + 1) ?? [];
+		expect(ref).toHaveLength(1);
+		const target = ref[0]!.target;
+		const definition = index?.at(file, target.line, target.column) ?? [];
+		for (const entries of [ref, definition]) {
+			const hover = hoverText(entries, relative, () => source);
+			expect(hover).toContain("Symbol summary.");
+			expect(hover).toContain("**Parameters**\n\n- `value` — Original value.");
+			expect(hover).toContain("**Inputs**\n\n- `X` — Offset.");
+			expect(hover).toContain("**Outputs**\n\n- `A` — Result.");
+		}
+	});
+
+	it("does not attach a structured comment to an ordinary constant", () => {
+		const file = "/p/src/main.asm";
+		const source = "/** A constant. */\n.const offset = 1\n.db offset\n";
+		const { index } = analyseFiles({ "/p/proj.yaml": PROJECT, [file]: source });
+		const ref = index?.at(file, 3, 5) ?? [];
+		expect(ref).toHaveLength(1);
+		expect(hoverText(ref, relative, () => source)).not.toContain("A constant.");
 	});
 
 	it.each([

@@ -180,6 +180,7 @@ export class Assembler {
 			useFunctionOptions: (fn) => this.useFunctionOptions(fn),
 			runFunction: (fn) => this.runFunction(fn),
 			referenceSymbol: (token, symbolName) => this.reportReference(token, () => this.symbolTable.describe(symbolName)),
+			referenceEnum: (token) => this.reportReference(token, () => this.symbolTable.describeEnum(token.value)),
 			referenceAnonymousLabel: (token, distance) =>
 				this.reportReference(token, () => anonymousLabelInfo(this.namelessLabels.find(distance), (value) => this.addressValue(value))),
 		});
@@ -703,7 +704,7 @@ export class Assembler {
 		if (this.linker.currentSegment) this.checkSegment(this.linker.currentSegment);
 
 		while (this.parser.tokenStreamStack.length > 0) {
-			const token = this.parser.next();
+			let token = this.parser.next();
 			// If no token or EOF, pop the active stream
 			if (!token || token.type === "EOF") {
 				this.lastGlobalLabelLine = -1;
@@ -714,6 +715,8 @@ export class Assembler {
 			}
 			this.statementToken = token;
 			this.reportStatement(token);
+			const procedureName = this.parser.isProcedurePrefix(token) ? token : undefined;
+			if (procedureName) token = this.parser.next() as ScalarToken;
 
 			switch (token.type) {
 				case "DOT": {
@@ -731,6 +734,7 @@ export class Assembler {
 						emitbytes: this.writeBytes.bind(this),
 						readBinaryFile: this.fileHandler.readBinaryFile.bind(this.fileHandler),
 						readSourceFile: this.fileHandler.readSourceFile.bind(this.fileHandler),
+						procedureName,
 					};
 
 					if (!this.directiveHandler.handlePassOneDirective(directiveToken, directiveContext))
@@ -866,7 +870,7 @@ export class Assembler {
 		this.lastGlobalLabel = null;
 
 		while (this.parser.tokenStreamStack.length > 0) {
-			const token = this.parser.next();
+			let token = this.parser.next();
 			// If no token or EOF, pop the active stream
 			if (!token || token.type === "EOF") {
 				const poppedStream = this.parser.popTokenStream(false); // Don't emit event yet
@@ -876,6 +880,8 @@ export class Assembler {
 			}
 			this.statementToken = token;
 			this.reportStatement(token);
+			const procedureName = this.parser.isProcedurePrefix(token) ? token : undefined;
+			if (procedureName) token = this.parser.next() as ScalarToken;
 
 			switch (token.type) {
 				case "OPERATOR": {
@@ -949,6 +955,7 @@ export class Assembler {
 						emitbytes: this.writeBytes.bind(this),
 						readBinaryFile: this.fileHandler.readBinaryFile.bind(this.fileHandler),
 						readSourceFile: this.fileHandler.readSourceFile.bind(this.fileHandler),
+						procedureName,
 					};
 
 					this.directiveHandler.handlePassTwoDirective(directiveToken, directiveContext);

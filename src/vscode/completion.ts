@@ -12,7 +12,7 @@ import { isOptionName, optionValueChoices } from "../assembler/options";
 import { type Block, scanBlocks } from "../cli/format/blocks";
 import { blankComments } from "../cli/format/comments";
 import type { Cpu, Language, SystemFunction } from "./language";
-import { macroDocs, type ReadSource } from "./macro-docs";
+import { type ReadSource, symbolDocs } from "./symbol-docs";
 import { type IndexEntry, valueText } from "./symbol-index";
 
 export type CompletionKind =
@@ -26,6 +26,7 @@ export type CompletionKind =
 	| "system function"
 	| "system variable"
 	| "namespace"
+	| "enum"
 	| "option"
 	| "cpu";
 
@@ -63,6 +64,7 @@ export interface SourceContext {
 const IDENTIFIER = /^[A-Za-z_]\w*$/;
 const SCOPES = /^(proc|macro|function) /;
 const CPU_DIRECTIVES = new Set(["CPU", "SETCPU", "PROCESSOR"]);
+const NUMERIC_DATA_DIRECTIVES = new Set(["DB", "BYTE", "DW", "WORD", "DL", "LONG"]);
 
 /** The cursor's line, its code (comments made spaces) and its statement before the cursor. */
 export function lineBefore(context: SourceContext) {
@@ -177,6 +179,9 @@ export function complete(context: SourceContext): Completion[] {
 	if (directive && CPU_DIRECTIVES.has(directive) && words.length === 1)
 		return language.cpus.map(({ name }) => ({ label: name, kind: "cpu", insert: name, ...at(typed) }));
 
+	const spread = directive && NUMERIC_DATA_DIRECTIVES.has(directive) ? spreadPrefix(statement, directive) : undefined;
+	if (spread !== undefined) return spreadCompletions(context, at(spread), blocks);
+
 	const name = words[1]?.toLowerCase();
 	const valueHead = before
 		.slice(0, before.length - typed.length)
@@ -227,6 +232,30 @@ export function complete(context: SourceContext): Completion[] {
 	}
 	if (/^[:@!?~]/.test(typed)) return localLabels(context, at(typed));
 	return symbolsInScope({ ...context, definitions }, at(typed), blocks, enumeration?.name);
+}
+
+/** The bare name being typed after a data list element's spread operator. */
+function spreadPrefix(statement: string, directive: string): string | undefined {
+	const head = new RegExp(`\\.${directive}\\b`, "i").exec(statement);
+	if (!head) return undefined;
+	const start = listElementStart(statement, head.index + head[0].length);
+	const spread = /^\s*\.\.\.\s*([A-Za-z_]\w*)?$/.exec(statement.slice(start));
+	return spread ? (spread[1] ?? "") : undefined;
+}
+
+function spreadCompletions(context: SourceContext, range: { start: number; end: number }, blocks: Block[]): Completion[] {
+	const enums = new Map<string, string>();
+	for (const { symbol, target, written } of context.definitions) {
+		if (symbol.kind === "enum" && target.file !== context.file) enums.set(symbol.name, written);
+	}
+	for (const { kind, name, closed, end } of blocks) {
+		if (kind === "enum" && name && closed && (end.line < context.line || (end.line === context.line && end.column < context.column)))
+			enums.set(name.toUpperCase(), name);
+	}
+	const symbols = symbolsInScope(context, range, blocks);
+	for (const { label } of symbols) enums.delete(label.toUpperCase());
+	const items = [...enums.values()].map((label): Completion => ({ label, kind: "enum", insert: label, ...range }));
+	return items.concat(symbols, systemCompletions(context.language, range, caseOf("", [])));
 }
 
 /** The kinds of what an operand names. */
@@ -306,7 +335,10 @@ function inEnumBody(block: Block, { line, column }: SourceContext): boolean {
 
 /** The offset after the opening brace or the last member separator before the cursor. */
 function enumMemberStart(code: string, line: number, block: Block): number {
-	let start = block.openingBrace?.line === line ? block.openingBrace.column : 0;
+	return listElementStart(code, block.openingBrace?.line === line ? block.openingBrace.column : 0);
+}
+
+function listElementStart(code: string, start: number): number {
 	let depth = 0;
 	for (let index = start; index < code.length; index++) {
 		const char = code[index];
@@ -382,7 +414,7 @@ export interface Signature {
 	/** The parameter the cursor is at. */
 	active: number;
 	documentation?: string;
-	/** Macro parameter documentation, in the signature's parameter order. */
+	/** Parameter documentation in the signature's parameter order. */
 	parameterDocumentation?: (string | undefined)[];
 }
 
@@ -411,9 +443,19 @@ function systemSignature(fn: SystemFunction, write: (name: string) => string = (
 export function signatureAt(context: SourceContext, readSource?: ReadSource): Signature | undefined {
 	const { inComment, inString, statement } = lineBefore(context);
 	if (inComment || inString) return undefined;
-	const namedFunction = (name: string) =>
-		context.definitions.find(({ symbol }) => symbol.kind === "function" && symbol.name.split("::").at(-1)?.toUpperCase() === name.toUpperCase());
-	const macros = macroCalls(context, scanBlocks(context.text));
+	const blocks = scanBlocks(context.text);
+	const macros = macroCalls(context, blocks);
+	const { namespace, scopes } = scopesAt(context, blocks);
+	const namedFunction = (name: string, qualifier?: string) => {
+		const key = name.toUpperCase();
+		const owner = qualifier?.toUpperCase();
+		const owners = owner === undefined ? [...scopes].reverse().concat(namespace ?? "", "") : [owner === "GLOBAL" ? "" : owner];
+		for (const scope of owners) {
+			const entry = context.definitions.find(({ symbol }) => symbol.name.toUpperCase() === key && (symbol.namespace?.toUpperCase() ?? "") === scope);
+			if (entry) return entry.symbol.kind === "function" ? entry : undefined;
+		}
+		return undefined;
+	};
 
 	// The innermost `(` not closed, and the commas after it at its depth.
 	const opens: { at: number; commas: number }[] = [];
@@ -435,10 +477,10 @@ export function signatureAt(context: SourceContext, readSource?: ReadSource): Si
 				const fn = context.language.functions.find(({ name: each }) => each === short.slice(1).toUpperCase());
 				if (fn) return { ...systemSignature(fn), active: Math.min(call.commas, fn.parameters.length - 1), documentation: fn.description };
 			}
-			const fn = namedFunction(short);
-			if (fn) return withActive(signature(fn.written, [...(fn.symbol.parameters ?? [])], "(", ")"), call.commas);
+			const fn = namedFunction(short, name[2] ? name[1] : undefined);
+			if (fn) return documentedSignature({ entry: fn, label: fn.written }, "(", ")", call.commas, readSource);
 			const macro = macros.get(name[0].toUpperCase());
-			if (macro) return macroSignature(macro, "(", ")", call.commas, readSource);
+			if (macro) return documentedSignature(macro, "(", ")", call.commas, readSource);
 		}
 	}
 
@@ -460,10 +502,10 @@ export function signatureAt(context: SourceContext, readSource?: ReadSource): Si
 		else if (char === ")" || char === "]") depth--;
 		else if (char === "," && depth === 0) commas++;
 	}
-	return macroSignature(macro, " ", "", commas, readSource);
+	return documentedSignature(macro, " ", "", commas, readSource);
 }
 
-function macroSignature(
+function documentedSignature(
 	{ entry, label }: { entry: IndexEntry; label: string },
 	open: string,
 	close: string,
@@ -472,7 +514,7 @@ function macroSignature(
 ): Signature {
 	const parameters = [...(entry.symbol.parameters ?? [])];
 	const result = withActive(signature(label, parameters, open, close), active);
-	const docs = macroDocs(entry.target, readSource);
+	const docs = symbolDocs(entry.target, entry.symbol.kind, readSource);
 	if (docs) {
 		if (docs.summary) result.documentation = docs.summary;
 		result.parameterDocumentation = parameters.map((parameter) => {

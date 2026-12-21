@@ -2,7 +2,15 @@ import type { EventEmitter } from "node:events";
 import type { PushTokenStreamParams, StreamState } from "../assembler/polyasm.types";
 import type { SymbolValue } from "../assembler/symbol.class";
 import type { IDirective } from "../directives/directive.interface";
-import { AssemblyLexer, type IdentifierToken, type LabelSyntax, type NumberToken, type StringToken, type Token } from "../shared/lexer/lexer.class";
+import {
+	AssemblyLexer,
+	type IdentifierToken,
+	type LabelSyntax,
+	type NumberToken,
+	type ScalarToken,
+	type StringToken,
+	type Token,
+} from "../shared/lexer/lexer.class";
 import { AsmError } from "../utils/error.utils";
 import { isGlued, nestingDelta, tokenText } from "../utils/token.utils";
 
@@ -11,6 +19,7 @@ type GetRawBlock = (parser: Parser, directive: Token) => Token[];
 
 /** The directives that end a branch of an `.if`: read by the `.if`, they aren't registered. */
 const IF_BRANCHES = ["ELSEIF", "ELSE"];
+const PROCEDURE_DIRECTIVES = ["PROC", "PROCEDURE"];
 
 /** An error at a token: its line and column are where it is reported. */
 export class ParserError extends AsmError {
@@ -243,6 +252,13 @@ export class Parser {
 
 	public isDirective(expectedValue?: SymbolValue | SymbolValue[], offset = 0) {
 		return this.is("DOT", undefined, offset) && this.isIdentifier(expectedValue, offset + 1) && !this.opensCall(this.getPosition() + offset + 2);
+	}
+
+	/** A leading procedure name belongs to the directive, rather than a separate label or instruction. */
+	public isProcedurePrefix(token: Token): token is ScalarToken & { type: "IDENTIFIER" | "LABEL" } {
+		if (token.type !== "IDENTIFIER" && token.type !== "LABEL") return false;
+		const dot = this.peek();
+		return dot?.type === "DOT" && dot.line === token.line && this.peek(1)?.line === token.line && this.isDirective(PROCEDURE_DIRECTIVES);
 	}
 
 	/** True when the stream is past every token read so far: the next token would come from the lexer. */
@@ -628,7 +644,11 @@ export class Parser {
 				// An inline union has no name. Its braces are already tracked above, as are a named union's braces.
 				const unionUsesBraces =
 					directiveName === "UNION" && (unionName?.type !== "IDENTIFIER" || unionName.line !== directive.line || this.peek(3)?.type === "LBRACE");
-				if (this.blockDirectives.has(directiveName) && !unionUsesBraces) {
+				const procOperand = PROCEDURE_DIRECTIVES.includes(directiveName) ? this.peek(2) : undefined;
+				const procUsesBraces =
+					procOperand?.type === "LBRACE" ||
+					(procOperand?.type === "IDENTIFIER" && procOperand.line === directive.line && this.peek(3)?.type === "LBRACE");
+				if (this.blockDirectives.has(directiveName) && !unionUsesBraces && !procUsesBraces) {
 					nestingDepth++;
 
 					tokens.push(current);

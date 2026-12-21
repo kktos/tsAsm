@@ -200,6 +200,7 @@ function fieldsOf(words: string[], starts: number[], code: string, isHead: (word
 		if (first.startsWith(".")) return false;
 		// `start:`, `:`, `:loop`, a local label of another prefix (`!loop`).
 		if (first.endsWith(":") || /^[:@!?~]/.test(first)) return true;
+		if (/^\.(?:proc|procedure)(?:$|\{)/i.test(second ?? "")) return true;
 		if (isHead(first)) return false;
 		// `HEIGHT = 5`, `* = $1000`, `start lda #0`.
 		if (second !== undefined && ((second.startsWith("=") && !second.startsWith("==")) || second.startsWith(".") || isHead(second))) return true;

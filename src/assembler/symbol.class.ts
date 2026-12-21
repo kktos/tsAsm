@@ -682,10 +682,23 @@ export class PASymbolTable {
 		return symbol && this.info(symbol);
 	}
 
+	describeEnum(name: string): SymbolInfo | undefined {
+		const key = name.toUpperCase();
+		const owner = this.namespaceOwners.get(key);
+		if (owner?.kind !== "enum" || !owner.complete || !owner.site) return undefined;
+		const { source, line, column, includeStack } = owner.site;
+		return { name: key, kind: "enum", value: this.enumValues(key), site: { location: { file: source, line, column }, includeStack } };
+	}
+
 	/** Every symbol defined, a closed `.proc`'s too: those of a macro call or a function call are gone with it. */
 	definitions(): SymbolInfo[] {
 		const scopes = [...this.symbols.values(), ...this.savedSymbols.values()];
-		return [...new Set(scopes.flatMap((scope) => [...scope.values()]))].filter((symbol) => symbol.name !== "*").map((symbol) => this.info(symbol));
+		const symbols = [...new Set(scopes.flatMap((scope) => [...scope.values()]))].filter((symbol) => symbol.name !== "*").map((symbol) => this.info(symbol));
+		for (const name of this.namespaceOwners.keys()) {
+			const enumeration = this.describeEnum(name);
+			if (enumeration) symbols.push(enumeration);
+		}
+		return symbols;
 	}
 
 	private info(symbol: PASymbol): SymbolInfo {

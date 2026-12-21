@@ -9,6 +9,15 @@ const blocks = (source: string) =>
 	);
 
 describe("VS Code blocks", () => {
+	it("starts a name-first procedure block at its name", () => {
+		expect(blocks("Draw: .procedure\n\trts\n.end")).toEqual(["proc Draw 1:1-3:5"]);
+		expect(scanBlocks("Draw .proc { rts }")[0]).toMatchObject({
+			name: "Draw",
+			nameStart: { line: 1, column: 1 },
+			nameEnd: { line: 1, column: 5 },
+		});
+	});
+
 	it("reads the blocks up to their .end, nested", () => {
 		expect(
 			blocks(`

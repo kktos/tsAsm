@@ -108,6 +108,7 @@ In an operand, it offers:
 - the symbols reachable by their bare name there: the global ones, the current namespace's, the current `.proc`'s, macro's or function's;
 - another namespace's symbols as `gfx::sprite`, the namespaces as `gfx::`, and after `gfx::` its symbols;
 - after a local label's prefix, the local labels under the global label before the cursor;
+- after `...` in `.db`, `.dw`, `.dl` or their aliases, bare enum names. Hover shows their member values and Go to Definition opens the enum declaration;
 - after a dot, the system functions and variables, with what each gives;
 - `.option`'s names and `.cpu`'s CPUs.
 
@@ -115,7 +116,7 @@ The symbols come from the last assembly that succeeded, with their values. A fun
 
 Signature help shows a call's parameters, the one at the cursor highlighted: a system function's (`.pad(value, width, fill?)`), a function's, a macro's, in parentheses or as operands (`clear addr, ...rest`).
 
-To document a macro, put a `/** … */` block on its own lines directly above `.macro`, with no blank line between them. The hover shows the summary and any `@param`, `@in`, and `@out` entries. Signature help shows the summary and the `@param` description for the current argument. Descriptions can span several lines and use Markdown.
+To document a macro, procedure, struct, function, or label, put a `/** … */` block on its own lines directly above the definition. Hovering over the definition or a reference shows the summary and any `@param`, `@in`, and `@out` entries. Signature help for macro and function calls shows the summary and the `@param` description for the current argument. Descriptions can span several lines and use Markdown.
 
 ```asm
 /**

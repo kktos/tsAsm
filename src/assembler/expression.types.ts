@@ -1,5 +1,5 @@
 import type { Segment } from "../linker/linker.class";
-import type { Token } from "../shared/lexer/lexer.class";
+import type { ScalarToken, Token } from "../shared/lexer/lexer.class";
 import type { SymbolValue } from "./symbol.class";
 import type { UserFunction } from "./user-function.class";
 
@@ -90,6 +90,8 @@ export interface EvaluatorHost {
 	functionRecursion?(): number;
 	/** `token` names `symbolName`, defined: for the assembler's `onSymbolReference`. */
 	referenceSymbol?(token: Token, symbolName: string): void;
+	/** `token` names a completed enum whose values were requested. */
+	referenceEnum?(token: ScalarToken): void;
 	/** `token`, an anonymous label reference, names the label `distance` labels away. */
 	referenceAnonymousLabel?(token: Token, distance: number): void;
 }

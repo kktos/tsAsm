@@ -6,6 +6,40 @@ import { MockFileHandler } from "../mockfilehandler.class";
 const makeAssembler = () => new Assembler(new Cpu65C02Handler(), new MockFileHandler());
 
 describe(".enum", () => {
+	it("spreads declared values in order, preserving aliases and skipping empty enums", () => {
+		const asm = makeAssembler();
+		asm.assemble(`
+.enum Color { red = 5, black = 0, alias = red }
+.enum Empty {}
+before:
+.db 9, ...color, ...Empty, 8
+after:
+.db after - before
+`);
+		expect(asm.link()).toEqual([9, 5, 0, 5, 8, 5]);
+	});
+
+	it("spreads enum arguments passed to macros using the directive's element width", () => {
+		const asm = makeAssembler();
+		asm.assemble(`
+.macro words values
+    .dw ...values
+.end
+.enum Mode { wide = $1234, narrow = 3 }
+words Mode
+.dl ...Mode
+`);
+		expect(asm.link()).toEqual([0x34, 0x12, 3, 0, 0x34, 0x12, 0, 0, 3, 0, 0, 0]);
+	});
+
+	it.each([
+		[".db ...Color\n.enum Color { red }", "'COLOR' must be defined before it is used here"],
+		[".enum Color { red = 256 }\n.db ...Color", "256 doesn't fit in a byte"],
+		[".enum Color { red }\n.text ...Color", "'COLOR' must be defined before it is used here"],
+	])("validates enum spreads in %s", (source, message) => {
+		expect(() => makeAssembler().assemble(source)).toThrow(message);
+	});
+
 	it("defines namespaced constants without emitting bytes and resumes after each explicit value", () => {
 		const asm = makeAssembler();
 		asm.assemble(`

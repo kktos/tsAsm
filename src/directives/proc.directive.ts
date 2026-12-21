@@ -15,7 +15,7 @@ export class ProcDirective implements IDirective {
 	) {}
 
 	private defineAndScope(directive: ScalarToken, context: DirectiveContext) {
-		const nameToken = this.procName(directive);
+		const nameToken = this.procName(directive, context.procedureName);
 
 		// Define the procedure name as a label in the current scope.
 		if (this.assembler.pass === 1)
@@ -41,8 +41,13 @@ export class ProcDirective implements IDirective {
 	}
 
 	/** The procedure's name, on the directive's line: a word on the next line is the body's. */
-	private procName(directive: ScalarToken): ScalarToken {
+	private procName(directive: ScalarToken, prefix?: ScalarToken): ScalarToken {
 		const token = this.assembler.parser.peek();
+		if (prefix) {
+			if (token?.line === directive.line && token.type !== "EOF" && token.type !== "LBRACE" && token.type !== "RBRACE")
+				throw AsmError.at("A procedure name goes before or after the directive, not both.", token);
+			return prefix;
+		}
 		if (!token || token.type === "EOF" || token.line !== directive.line) throw AsmError.at("A procedure needs a name.", directive);
 		if (token.type !== "IDENTIFIER") throw AsmError.at("A procedure needs a name.", token);
 		this.assembler.parser.advance();

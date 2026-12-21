@@ -34,7 +34,7 @@ export class DataDirective implements IDirective {
 		let totalSize = 0;
 
 		while (true) {
-			const { tokens, values } = readListElement(this.runtime, directive, context);
+			const { tokens, values } = readListElement(this.runtime, directive, context, true);
 			if (tokens.length === 0) break;
 
 			for (const value of values) {
@@ -74,7 +74,7 @@ export class DataDirective implements IDirective {
 		let hasText = false;
 
 		while (true) {
-			const { tokens, values } = readListElement(this.runtime, directive, context);
+			const { tokens, values } = readListElement(this.runtime, directive, context, true);
 			if (tokens.length === 0) break;
 
 			for (const value of values) {

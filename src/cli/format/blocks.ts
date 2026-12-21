@@ -210,7 +210,8 @@ export function scanBlocks(source: string): Block[] {
 			const result: Block = { kind, start, end: start, closed: false };
 			if (nameToken) {
 				const prefix = kind === "macro" && nameToken.text.startsWith("::") ? 2 : 0;
-				const name = nameToken.text.slice(prefix).replace(/\(.*$/, "");
+				const written = nameToken.text.slice(prefix);
+				const name = kind === "proc" ? written.replace(/:$/, "") : written.replace(/\(.*$/, "");
 				result.name = name;
 				result.nameStart = { line: nameToken.line, column: nameToken.column + prefix };
 				result.nameEnd = { line: nameToken.line, column: nameToken.column + prefix + name.length };
@@ -293,7 +294,9 @@ export function scanBlocks(source: string): Block[] {
 		if (kind === "function" && operands.some((token) => token.text.includes("="))) return false;
 		const isDataBlock = kind === "enum" || kind === "struct" || kind === "union";
 		const named = kind === "macro" || kind === "proc" || kind === "function" || isDataBlock;
-		const declaration = block(kind, named ? operands[0] : undefined);
+		const prefix = kind === "proc" && at === 1 ? statement[0] : undefined;
+		const declaration = block(kind, prefix ?? (named ? operands[0] : undefined));
+		if (prefix) declaration.start = { line: prefix.line, column: prefix.column };
 		let openingBrace = braced ? terminator : undefined;
 		if (isDataBlock && terminator?.type === "newline") {
 			let next = i;

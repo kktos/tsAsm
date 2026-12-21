@@ -1,3 +1,4 @@
+import { name, version } from "../../package.json";
 import { DEFAULT_OPTIONS, findOptionName, OPTION_SHORT_NAMES, type OptionName, type Options, optionValueError, optionValuesText } from "../assembler/options";
 import { yamlparse } from "./asm-yaml";
 import colors from "./colors";
@@ -13,8 +14,9 @@ interface CliArgs {
 
 const OPTION_NAMES = Object.keys(DEFAULT_OPTIONS) as OptionName[];
 const OPTION_NAMES_TEXT = OPTION_NAMES.map((name) => `${name} (${OPTION_SHORT_NAMES[name]})`).join(", ");
+export const CLI_VERSION_LINE = colors.cyan(`${name} v${version}`);
 
-export function parseCliArgs(argv: string[], name: string): CliArgs {
+export function parseCliArgs(argv: string[]): CliArgs {
 	const result: CliArgs = {
 		projectName: null,
 		link: true,
@@ -49,8 +51,12 @@ export function parseCliArgs(argv: string[], name: string): CliArgs {
 		switch (arg) {
 			case "-h":
 			case "--help":
-				showHelp(name);
+				showHelp();
 				break;
+			case "-v":
+			case "--version":
+				console.log(CLI_VERSION_LINE);
+				process.exit(0);
 			case "-l":
 			case "--link": {
 				const linkValue = args.shift()?.toLowerCase();
@@ -111,13 +117,14 @@ export function parseCliArgs(argv: string[], name: string): CliArgs {
 	return result;
 }
 
-function showHelp(name: string) {
+function showHelp() {
 	const optionLines = OPTION_NAMES.map((optionName) => {
 		const names = `${optionName}, ${OPTION_SHORT_NAMES[optionName]}`;
 		return `  ${names.padEnd(19)}${optionValuesText(optionName)} (default: ${DEFAULT_OPTIONS[optionName]})`;
 	}).join("\n");
 
-	console.log(`
+	console.log(`${CLI_VERSION_LINE}
+
 Usage: ${name} <project-file> [options]
        ${name} fmt <project-file> [--check | --init]   Format the project's files: ${name} fmt --help.
 
@@ -130,6 +137,7 @@ Options:
   --<option> <value>       The same, also written --<option>=<value>.
   -D <symbol>=<value>      Define a constant, over the project file's input.symbols. Can be repeated.
   -h, --help               Display this help message.
+  -v, --version            Display the CLI name and version.
 
 The .option names, with their short name, and their values:
 ${optionLines}
