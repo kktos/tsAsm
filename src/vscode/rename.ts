@@ -81,6 +81,7 @@ export function renameSymbol(indexes: SymbolIndex[], entries: IndexEntry[], colu
 	const [first] = entries;
 	if (!first) throw new RenameError("No symbol here: only a name the last assembly read can be renamed.");
 	if (first.symbol.kind === "anonymous label") throw new RenameError("An anonymous label has no name to rename.");
+	if (first.symbol.kind === "enum") throw new RenameError("Enum name renaming requires updating qualified member references.");
 	const keys = new Set(entries.map(symbolKey));
 	if (keys.size > 1) {
 		const names = [...new Set(entries.map(display))].join(", ");

@@ -160,10 +160,10 @@ export interface SymbolInfo {
 	name: string;
 	/** Its namespace when it isn't the global one: `GFX`, or the scope the user can't name, `macro m`, `function f`. */
 	namespace?: string;
-	kind: "label" | "constant" | "variable" | "function" | "macro" | "anonymous label";
+	kind: "label" | "constant" | "variable" | "function" | "macro" | "anonymous label" | "enum";
 	/** Its definition computes the name from an expression, as in `.const (member) = 1`. */
 	nameIsComputed?: boolean;
-	/** A label's, a constant's or an anonymous label's value; a variable's where it's referred to, its last one for its definition. */
+	/** A label's or constant's value, an enum's member values, or a variable's value at this reference. */
 	value?: SymbolValue;
 	/** A macro's or a function's parameters, as written: a macro's rest parameter is `...name`. */
 	parameters?: string[];

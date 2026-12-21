@@ -57,6 +57,20 @@ function at(line: number, column: number, file = "/p/src/main.asm") {
 }
 
 describe("VS Code symbol index", () => {
+	it("links an enum spread to its declaration in an included file and shows its values in hover", () => {
+		const main = "/p/src/main.asm";
+		const enums = "/p/src/enums.asm";
+		const { index } = analyseFiles({
+			"/p/proj.yaml": PROJECT,
+			[main]: '.include "enums.asm"\n.db ...color\n',
+			[enums]: ".enum Color { red = 5, black = 0, alias = red }\n",
+		});
+		const entries = index?.at(main, 2, 9) ?? [];
+		expect(entries).toMatchObject([{ definition: false, symbol: { kind: "enum" }, target: { file: enums, line: 1, column: 7, endColumn: 12 } }]);
+		expect(hoverText(entries, (file) => file)).toContain("enum Color = [5,0,5]");
+		expect(index?.at(enums, 1, 8)).toMatchObject([{ definition: true, symbol: { kind: "enum" } }]);
+	});
+
 	it("finds a name used, and the name of its definition", () => {
 		expect(at(5, 9)).toEqual(["8-13 REF variable count -> main.asm:3:1-6"]);
 		expect(at(8, 6)).toEqual(["6-11 REF label :loop -> main.asm:7:1-6"]);

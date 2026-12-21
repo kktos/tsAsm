@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Enum spread** — Numeric data directives required each enum member to be listed by name. _`.db ...Color`, `.dw ...Color` and `.dl ...Color` emit the declared member values in order, including aliases._
+- **Enum spread** — Numeric data directives required each enum member to be listed by name. _`.db ...Color`, `.dw ...Color` and `.dl ...Color` emit the declared member values in order, including aliases. VS Code completes enum names after the spread operator and resolves them for hover, references and Go to Definition._
 
 - **TODO 4.1** — Every argument of a macro had to be passed, so a macro with a usual value for one of them needed a second macro. _A parameter can have a default: `.macro m x, y = 2, z = 3`, after those without one. An omitted argument is its default's tokens, as if written at the call (evaluated where the macro uses it, each call), and it can use the parameters before it, as `y = x*2`, substituted as for a nested call. Only the form is checked at the definition: a parameter without a default after one with, a default using a later or its own parameter, an empty default. The argument count error says the range (`expects 1 to 3 arguments`), and the definition's listing shows the defaults._
 

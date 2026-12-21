@@ -1229,7 +1229,10 @@ export class ExpressionEvaluator {
 
 				if (acceptsEnum && token.type === "IDENTIFIER") {
 					const values = this.symbolTable.enumValues(token.value);
-					if (values !== undefined) return values;
+					if (values !== undefined) {
+						this.host.referenceEnum?.(token);
+						return values;
+					}
 				}
 
 				if (context.allowForwardRef) return null; // Pass 1: Assume 0 for forward references.

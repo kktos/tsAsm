@@ -36,8 +36,8 @@ next:
  * The context of the cursor, `|` in `edited`: the definitions from `main` assembled, as the last good assembly's;
  * `edited` is `main` with a line added at its end by default.
  */
-function context(edited: string, main = MAIN, cpu = "6502"): SourceContext {
-	const texts: Record<string, string> = { "/p/proj.yaml": project(cpu), "/p/main.asm": main };
+function context(edited: string, main = MAIN, cpu = "6502", includes: Record<string, string> = {}): SourceContext {
+	const texts: Record<string, string> = { ...includes, "/p/proj.yaml": project(cpu), "/p/main.asm": main };
 	const analysis = analyse("/p/proj.yaml", {
 		readText(path) {
 			const text = texts[path];
@@ -128,6 +128,31 @@ describe("VS Code completion", () => {
 		const value = complete(context(source.replace("1, red", "1, r|"), source));
 		expect(labels(value, "constant")).toEqual(["red"]);
 		expect(complete(context(source.replace("blue", "bl|"), source))).toEqual([]);
+	});
+
+	it.each(["db", "byte", "dw", "word", "dl", "long"])("completes bare enum names after a .%s spread", (directive) => {
+		const source = ".enum Color { red = 5, blue }\n.enum Empty {}\n.namespace gfx\n.end namespace\n";
+		const line = `table: .${directive} 1, ...Co`;
+		const items = complete(context(`${line}|`, source));
+		expect(items).toContainEqual({ label: "Color", kind: "enum", insert: "Color", start: line.length - 1, end: line.length + 1 });
+		expect(labels(items, "enum")).toEqual(["Color", "Empty"]);
+	});
+
+	it("offers earlier enum names only at a numeric data spread operand", () => {
+		const source = ".enum Color {}\n; cursor\n.enum Later {}\n";
+		const items = (line: string) => labels(complete(context(source.replace("; cursor", line), source)), "enum");
+		expect(items(".db ...|")).toEqual(["Color"]);
+		expect(items(".db ...   |")).toEqual(["Color"]);
+		expect(items(".db |")).toEqual([]);
+		expect(items(".text ...|")).toEqual([]);
+		expect(items(".db .max(1, ...|")).toEqual([]);
+	});
+
+	it("completes enums declared in an include and keeps array symbols available", () => {
+		const source = '.include "modes.asm"\n.const table = [1, 2]\n';
+		const items = complete(context(".dw ...|", source, "6502", { "/p/modes.asm": ".enum Mode {}\n" }));
+		expect(labels(items, "enum")).toEqual(["Mode"]);
+		expect(labels(items, "constant")).toContain("table");
 	});
 
 	it("gives the symbols in scope in an operand, another namespace's qualified, and the namespaces", () => {

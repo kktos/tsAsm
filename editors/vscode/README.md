@@ -108,6 +108,7 @@ In an operand, it offers:
 - the symbols reachable by their bare name there: the global ones, the current namespace's, the current `.proc`'s, macro's or function's;
 - another namespace's symbols as `gfx::sprite`, the namespaces as `gfx::`, and after `gfx::` its symbols;
 - after a local label's prefix, the local labels under the global label before the cursor;
+- after `...` in `.db`, `.dw`, `.dl` or their aliases, bare enum names. Hover shows their member values and Go to Definition opens the enum declaration;
 - after a dot, the system functions and variables, with what each gives;
 - `.option`'s names and `.cpu`'s CPUs.
 

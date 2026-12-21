@@ -107,7 +107,7 @@ describe("VS Code outline", () => {
 	it("groups members under their enum and folds a block with its brace on the next line", () => {
 		const source = [".enum Color", "{ red", "  white = 5", "}", ".const width = Color::white"].join("\n");
 		expect(outline(source)).toEqual([
-			"enum Color [] 1:1-4:2",
+			"enum Color [[0,5]] 1:1-4:2",
 			"  constant red [$00 (0)] 2:3-2:6",
 			"  constant white [$05 (5)] 3:3-3:8",
 			"constant width [$05 (5)] 5:8-5:13",

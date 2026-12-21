@@ -26,6 +26,7 @@ export type CompletionKind =
 	| "system function"
 	| "system variable"
 	| "namespace"
+	| "enum"
 	| "option"
 	| "cpu";
 
@@ -63,6 +64,7 @@ export interface SourceContext {
 const IDENTIFIER = /^[A-Za-z_]\w*$/;
 const SCOPES = /^(proc|macro|function) /;
 const CPU_DIRECTIVES = new Set(["CPU", "SETCPU", "PROCESSOR"]);
+const NUMERIC_DATA_DIRECTIVES = new Set(["DB", "BYTE", "DW", "WORD", "DL", "LONG"]);
 
 /** The cursor's line, its code (comments made spaces) and its statement before the cursor. */
 export function lineBefore(context: SourceContext) {
@@ -177,6 +179,9 @@ export function complete(context: SourceContext): Completion[] {
 	if (directive && CPU_DIRECTIVES.has(directive) && words.length === 1)
 		return language.cpus.map(({ name }) => ({ label: name, kind: "cpu", insert: name, ...at(typed) }));
 
+	const spread = directive && NUMERIC_DATA_DIRECTIVES.has(directive) ? spreadPrefix(statement, directive) : undefined;
+	if (spread !== undefined) return spreadCompletions(context, at(spread), blocks);
+
 	const name = words[1]?.toLowerCase();
 	const valueHead = before
 		.slice(0, before.length - typed.length)
@@ -227,6 +232,30 @@ export function complete(context: SourceContext): Completion[] {
 	}
 	if (/^[:@!?~]/.test(typed)) return localLabels(context, at(typed));
 	return symbolsInScope({ ...context, definitions }, at(typed), blocks, enumeration?.name);
+}
+
+/** The bare name being typed after a data list element's spread operator. */
+function spreadPrefix(statement: string, directive: string): string | undefined {
+	const head = new RegExp(`\\.${directive}\\b`, "i").exec(statement);
+	if (!head) return undefined;
+	const start = listElementStart(statement, head.index + head[0].length);
+	const spread = /^\s*\.\.\.\s*([A-Za-z_]\w*)?$/.exec(statement.slice(start));
+	return spread ? (spread[1] ?? "") : undefined;
+}
+
+function spreadCompletions(context: SourceContext, range: { start: number; end: number }, blocks: Block[]): Completion[] {
+	const enums = new Map<string, string>();
+	for (const { symbol, target, written } of context.definitions) {
+		if (symbol.kind === "enum" && target.file !== context.file) enums.set(symbol.name, written);
+	}
+	for (const { kind, name, closed, end } of blocks) {
+		if (kind === "enum" && name && closed && (end.line < context.line || (end.line === context.line && end.column < context.column)))
+			enums.set(name.toUpperCase(), name);
+	}
+	const symbols = symbolsInScope(context, range, blocks);
+	for (const { label } of symbols) enums.delete(label.toUpperCase());
+	const items = [...enums.values()].map((label): Completion => ({ label, kind: "enum", insert: label, ...range }));
+	return items.concat(symbols, systemCompletions(context.language, range, caseOf("", [])));
 }
 
 /** The kinds of what an operand names. */
@@ -306,7 +335,10 @@ function inEnumBody(block: Block, { line, column }: SourceContext): boolean {
 
 /** The offset after the opening brace or the last member separator before the cursor. */
 function enumMemberStart(code: string, line: number, block: Block): number {
-	let start = block.openingBrace?.line === line ? block.openingBrace.column : 0;
+	return listElementStart(code, block.openingBrace?.line === line ? block.openingBrace.column : 0);
+}
+
+function listElementStart(code: string, start: number): number {
 	let depth = 0;
 	for (let index = start; index < code.length; index++) {
 		const char = code[index];

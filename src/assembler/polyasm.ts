@@ -180,6 +180,7 @@ export class Assembler {
 			useFunctionOptions: (fn) => this.useFunctionOptions(fn),
 			runFunction: (fn) => this.runFunction(fn),
 			referenceSymbol: (token, symbolName) => this.reportReference(token, () => this.symbolTable.describe(symbolName)),
+			referenceEnum: (token) => this.reportReference(token, () => this.symbolTable.describeEnum(token.value)),
 			referenceAnonymousLabel: (token, distance) =>
 				this.reportReference(token, () => anonymousLabelInfo(this.namelessLabels.find(distance), (value) => this.addressValue(value))),
 		});

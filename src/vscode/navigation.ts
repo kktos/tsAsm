@@ -207,6 +207,7 @@ const COMPLETION_KINDS: Record<CompletionKind, vscode.CompletionItemKind> = {
 	"system function": vscode.CompletionItemKind.Function,
 	"system variable": vscode.CompletionItemKind.Property,
 	namespace: vscode.CompletionItemKind.Module,
+	enum: vscode.CompletionItemKind.Enum,
 	option: vscode.CompletionItemKind.Property,
 	cpu: vscode.CompletionItemKind.EnumMember,
 };

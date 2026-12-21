@@ -14,7 +14,7 @@ import { nameIn } from "./rename";
 import type { IndexEntry } from "./symbol-index";
 
 /** The legend: the types and modifiers, in the order VS Code numbers them. */
-export const TOKEN_TYPES = ["label", "variable", "function", "parameter", "macro"] as const;
+export const TOKEN_TYPES = ["label", "variable", "function", "parameter", "macro", "enum"] as const;
 export const TOKEN_MODIFIERS = ["declaration", "readonly", "local", "anonymous"] as const;
 
 export type TokenType = (typeof TOKEN_TYPES)[number];
