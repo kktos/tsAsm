@@ -237,6 +237,8 @@ The first `.enum` or `.namespace` declaration owns the name, regardless of case.
 
 `.size(Color)` returns the number of declared members, 5 in this example. Members that share a value each count once. An empty enum has size 0.
 
+`.db ...Color` emits the enum's member values in declaration order. See [Data](#data) for the other numeric data directives that support enum spread.
+
 ## Program counter and segments
 
 `*` and `.pc` give the current address.
@@ -386,12 +388,14 @@ A `.fill` writes 1 MB at most: a bigger block takes several, `.fill $200000` bei
 
 `.hex` data is digits only, in pairs, with optional spaces and comments: quoted strings are rejected.
 
-`...` spreads an array in `.db`, `.dw` and `.dl`: each element is emitted as if it were written there. The array must be defined before the directive, where its number of elements places what follows.
+`...` spreads an array or a bare [enum](#enums) name in `.db`, `.dw`, `.dl` and their aliases. The array or enum must be defined before the directive so the assembler can place what follows. An enum emits one value per member in declaration order, including members that share a value. An empty enum emits no bytes. Each value follows the directive's usual range and byte-order rules.
 
 ```as
 table = [2, 3]
 .db 1, ...table, 4      ; 01 02 03 04
 .dw ...[$1234, 5]       ; 34 12 05 00
+.enum Mode { running = 4, idle = 0, paused = idle }
+.db ...Mode            ; 04 00 00
 
 .macro bytes ...values  ; a macro's rest parameter can be spread too
     .db ...values

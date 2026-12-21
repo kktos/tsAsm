@@ -84,6 +84,15 @@ export class ExpressionEvaluator {
 		return StructAddress.unwrap(this.evaluateExpression(tokens, context)) as SymbolValue;
 	}
 
+	/** Evaluates a spread operand, allowing a bare enum name to supply its member values. */
+	public evaluateEnumSpread(tokens: Token[], context: EvaluationContext): SymbolValue | null {
+		const [name] = tokens;
+		if (tokens.length === 1 && name?.type === "IDENTIFIER") {
+			return this.inArgumentScope(name.argumentScope, context, (scoped) => StructAddress.unwrap(this.resolveValue(name, scoped, true)));
+		}
+		return this.evaluate(tokens, context);
+	}
+
 	private evaluateExpression(tokens: Token[], context: EvaluationContext): SymbolValue {
 		if (tokens.length === 0) throw new Error("Missing expression.");
 

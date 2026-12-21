@@ -100,6 +100,7 @@ describe("VS Code grammar", () => {
 		[".dw .sizeof(CODE) - 1", "sizeof", "support.function.builtin.tsasm"],
 		[".db .pc", "pc", "variable.language.tsasm"],
 		[".db ... .map(list, .lobyte)", "...", "keyword.operator.spread.tsasm"],
+		[".db ...Color", "...", "keyword.operator.spread.tsasm"],
 		[".db ... .map(list, .lobyte)", "map", "support.function.builtin.tsasm"],
 		[".db ... .map(list, .lobyte)", "lobyte", "variable.language.tsasm"],
 		["    lda #sprites[0].id", "id", "variable.other.property.tsasm"],
