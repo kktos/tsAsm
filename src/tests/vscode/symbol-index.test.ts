@@ -199,6 +199,44 @@ describe("VS Code hover", () => {
 	});
 
 	it.each([
+		[".proc draw\n    rts\n.end", "jsr draw", "draw"],
+		[".procedure draw\n    rts\n.end", "jsr draw", "draw"],
+		[".struct Sprite\n    x .byte\n.end", ".res Sprite", "Sprite"],
+		[".fn scale(value) = value * 2", ".db scale(3)", "scale"],
+		[".function scale(value) = value * 2", ".db scale(3)", "scale"],
+		["draw: rts", "jsr draw", "draw"],
+		["draw rts", "jsr draw", "draw"],
+		[":draw rts", "bne :draw", ":draw"],
+		[": rts", "bne :-", ":-"],
+	])("shows tags for %s at the definition and at a reference", (declaration, reference, name) => {
+		const file = "/p/src/main.asm";
+		const docs = "/**\n * Symbol summary.\n * @param value - Original value.\n * @in X - Offset.\n * @out A - Result.\n */";
+		const source = `start:\n${docs}\n${declaration}\n${reference}\n`;
+		const { index } = analyseFiles({ "/p/proj.yaml": PROJECT, [file]: source });
+		const refLine = source.trimEnd().split("\n").length;
+		const ref = index?.at(file, refLine, reference.indexOf(name) + 1) ?? [];
+		expect(ref).toHaveLength(1);
+		const target = ref[0]!.target;
+		const definition = index?.at(file, target.line, target.column) ?? [];
+		for (const entries of [ref, definition]) {
+			const hover = hoverText(entries, relative, () => source);
+			expect(hover).toContain("Symbol summary.");
+			expect(hover).toContain("**Parameters**\n\n- `value` — Original value.");
+			expect(hover).toContain("**Inputs**\n\n- `X` — Offset.");
+			expect(hover).toContain("**Outputs**\n\n- `A` — Result.");
+		}
+	});
+
+	it("does not attach a structured comment to an ordinary constant", () => {
+		const file = "/p/src/main.asm";
+		const source = "/** A constant. */\n.const offset = 1\n.db offset\n";
+		const { index } = analyseFiles({ "/p/proj.yaml": PROJECT, [file]: source });
+		const ref = index?.at(file, 3, 5) ?? [];
+		expect(ref).toHaveLength(1);
+		expect(hoverText(ref, relative, () => source)).not.toContain("A constant.");
+	});
+
+	it.each([
 		"/* Ordinary comment. */\n",
 		"/** Separated by a blank line. */\n\n",
 		"; /** Inside a line comment. */\n",

@@ -12,8 +12,8 @@ import type { SymbolValue } from "../assembler/symbol.class";
 import { getHex } from "../utils/hex.util";
 import type { AddressHint } from "./addresses";
 import type { ListingLine } from "./listing";
-import { macroDocs, macroDocsMarkdown, type ReadSource } from "./macro-docs";
 import type { Place } from "./places";
+import { type ReadSource, symbolDocs, symbolDocsMarkdown } from "./symbol-docs";
 
 /** A name in a file: `place` is where it's written, `target` where what it refers to is defined, the same for a definition. */
 export interface IndexEntry {
@@ -253,8 +253,8 @@ export function hoverText(entries: IndexEntry[], relative: (file: string) => str
 		}
 		const lines = ["```tsasm", code, "```"];
 		if (scope) lines.push(`In ${scope}.`);
-		const docs = symbol.kind === "macro" ? macroDocs(target, readSource) : undefined;
-		const markdown = docs && macroDocsMarkdown(docs);
+		const docs = symbolDocs(target, symbol.kind, readSource);
+		const markdown = docs && symbolDocsMarkdown(docs);
 		if (markdown) lines.push("", markdown, "");
 		if (!definition) lines.push(`Defined in \`${relative(target.file)}:${target.line}\`.`);
 		return lines.join("\n");

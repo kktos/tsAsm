@@ -262,6 +262,37 @@ describe("VS Code signature help", () => {
 		}
 	});
 
+	it("shows a function's summary and parameter documentation at a call", () => {
+		const source = `/**
+ * Scales a value.
+ * @param factor - Multiplier.
+ * @param VALUE - Value to scale.
+ */
+.fn scale(value, factor) = value * factor
+`;
+		const signature = signatureAt(context(".db scale(5, |", source), () => source);
+		expect(signature).toMatchObject({
+			label: "scale(value, factor)",
+			documentation: "Scales a value.",
+			parameterDocumentation: ["Value to scale.", "Multiplier."],
+			active: 1,
+		});
+	});
+
+	it("shows documentation for the function named by a qualified call", () => {
+		const source = `/** Scales a global value. */
+.fn scale(value) = value
+.namespace gfx
+/** Scales a pixel. */
+.fn scale(pixel) = pixel
+.end namespace
+`;
+		expect(signatureAt(context(".db gfx::scale(|", source), () => source)).toMatchObject({
+			label: "scale(pixel)",
+			documentation: "Scales a pixel.",
+		});
+	});
+
 	it("shows a macro parameter's default as written, with the parameter's spelling", () => {
 		const source = ".macro Box w, h = w, area = (w*h)\n.end\n";
 		expect(signatureAt(context("\tBox 1, |", source))?.label).toBe("Box w, h = w, area = (w*h)");

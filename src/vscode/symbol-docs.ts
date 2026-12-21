@@ -1,3 +1,4 @@
+import type { SymbolInfo } from "../assembler/polyasm.types";
 import { commentRanges } from "../cli/format/comments";
 import type { Place } from "./places";
 
@@ -10,17 +11,17 @@ interface DocItem {
 	description: string;
 }
 
-export interface MacroDocs {
+export interface SymbolDocs {
 	summary: string;
 	tags: Record<Tag, DocItem[]>;
 }
 
-/** The standalone doc block immediately above the macro definition. */
-export function macroDocs(target: Place, readSource?: ReadSource): MacroDocs | undefined {
+/** The standalone doc block immediately above a supported symbol's definition. */
+export function symbolDocs(target: Place, kind: SymbolInfo["kind"], readSource?: ReadSource): SymbolDocs | undefined {
 	const source = readSource?.(target.file);
 	if (!source || target.line < 2) return undefined;
 	const lines = source.split("\n", target.line);
-	if (!/^\s*\.macro\s/i.test(lines[target.line - 1] ?? "") || !lines[target.line - 2]?.trimEnd().endsWith("*/")) return undefined;
+	if (!lines[target.line - 2]?.trimEnd().endsWith("*/") || !documentedDefinition(lines[target.line - 1] ?? "", target.column, kind)) return undefined;
 	const before = lines.slice(0, -1).join("\n");
 	let last: { start: number; end: number } | undefined;
 	for (const span of commentRanges(before)) last = span;
@@ -29,8 +30,24 @@ export function macroDocs(target: Place, readSource?: ReadSource): MacroDocs | u
 	return parseDocs(before.slice(last.start + 3, last.end - 2));
 }
 
-function parseDocs(body: string): MacroDocs {
-	const tags: MacroDocs["tags"] = { param: [], in: [], out: [] };
+function documentedDefinition(line: string, column: number, kind: SymbolInfo["kind"]): boolean {
+	switch (kind) {
+		case "macro":
+			return /^\s*\.macro\s/i.test(line);
+		case "function":
+			return /^\s*\.(?:fn|function)\s/i.test(line);
+		case "constant":
+			return /^\s*\.struct\s/i.test(line);
+		case "label":
+		case "anonymous label":
+			return /^\s*(?:\.proc(?:edure)?\s+)?$/i.test(line.slice(0, column - 1));
+		default:
+			return false;
+	}
+}
+
+function parseDocs(body: string): SymbolDocs {
+	const tags: SymbolDocs["tags"] = { param: [], in: [], out: [] };
 	const summary: string[] = [];
 	let current: { tag: Tag; name: string; lines: string[] } | undefined;
 	const finishTag = () => {
@@ -48,7 +65,7 @@ function parseDocs(body: string): MacroDocs {
 	return { summary: summary.join("\n").trim(), tags };
 }
 
-export function macroDocsMarkdown({ summary, tags }: MacroDocs): string {
+export function symbolDocsMarkdown({ summary, tags }: SymbolDocs): string {
 	const sections = [summary];
 	for (const [tag, title] of [
 		["param", "Parameters"],
