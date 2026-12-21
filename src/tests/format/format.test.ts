@@ -196,6 +196,10 @@ rts
 `);
 	});
 
+	it("formats a name-first procedure with its name in the label column", () => {
+		expect(format("LDA .proc\nrts\n.end")).toBe("LDA     .proc\n            rts\n        .end");
+	});
+
 	it("doesn't indent a namespace's body, nor a block's when told not to", () => {
 		expect(format(`.namespace gfx\nnop\n.end namespace`)).toBe(`        .namespace  gfx\n        nop\n        .end    namespace`);
 		expect(format(`.repeat 2\nnop\n.end`, { indentBlocks: false })).toBe(`        .repeat 2\n        nop\n        .end`);

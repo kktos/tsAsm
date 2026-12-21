@@ -18,6 +18,8 @@ export type DirectiveContext = Prettify<
 		readSourceFile?: FileHandler["readSourceFile"];
 		readBinaryFile?: FileHandler["readBinaryFile"];
 		filename: string;
+		/** A name written before `.proc` or `.procedure`. */
+		procedureName?: ScalarToken;
 	}
 >;
 

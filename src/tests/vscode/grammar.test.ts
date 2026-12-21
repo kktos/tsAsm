@@ -160,6 +160,8 @@ describe("VS Code grammar", () => {
 		[".for colour of colours AS idx", "of", "keyword.other.tsasm"],
 		[".for colour of colours AS idx", "idx", "variable.parameter.tsasm"],
 		[".proc clearScreen", "clearScreen", "entity.name.function.tsasm"],
+		["clearScreen .proc", "clearScreen", "entity.name.function.tsasm"],
+		["clearScreen: .procedure", "procedure", "keyword.control.directive.tsasm"],
 		[".namespace loader", "loader", "entity.name.namespace.tsasm"],
 		[".enum Color {", "Color", "entity.name.namespace.tsasm"],
 		[".struct Sprite", "Sprite", "entity.name.type.struct.tsasm"],

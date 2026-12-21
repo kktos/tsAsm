@@ -121,6 +121,21 @@ describe("Procedure name", () => {
 		});
 	});
 
+	it.each(["Draw .proc", "Draw: .procedure", ".proc Draw"])("assembles %s with private labels", (header) => {
+		const source = `${header}\nloop: jmp loop\n.end\njsr Draw\n`;
+		expect(assembler.assemble(source)[0]?.data).toEqual([0x4c, 0x00, 0x80, 0x20, 0x00, 0x80]);
+		expect(assembler.symbolTable.lookupSymbol("loop")).toBeUndefined();
+	});
+
+	it("allows a braced name-first procedure inside a keyword block", () => {
+		const source = ".if 1\nDraw .proc { rts }\n.end\njsr Draw\n";
+		expect(assembler.assemble(source)[0]?.data).toEqual([0x60, 0x20, 0x00, 0x80]);
+	});
+
+	it.each(["Draw .proc Other", "Draw: .procedure Other"])("rejects two procedure names in %s", (header) => {
+		expect(() => assembler.assemble(`${header}\n.end\n`)).toThrow("A procedure name goes before or after the directive, not both.");
+	});
+
 	it.each([
 		[
 			"not the first word of the body",

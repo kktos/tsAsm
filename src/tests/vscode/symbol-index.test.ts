@@ -201,6 +201,7 @@ describe("VS Code hover", () => {
 	it.each([
 		[".proc draw\n    rts\n.end", "jsr draw", "draw"],
 		[".procedure draw\n    rts\n.end", "jsr draw", "draw"],
+		["draw .proc\n    rts\n.end", "jsr draw", "draw"],
 		[".struct Sprite\n    x .byte\n.end", ".res Sprite", "Sprite"],
 		[".fn scale(value) = value * 2", ".db scale(3)", "scale"],
 		[".function scale(value) = value * 2", ".db scale(3)", "scale"],

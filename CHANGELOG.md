@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Procedure definitions** — _Procedures can be written as `name .proc` or `.proc name`, including with the `.procedure` alias. Giving a name on both sides is an error. The formatter and VS Code understand either form._
+
 - **VS Code documentation comments** — _Structured comments above `.proc`, `.struct`, `.fn`, and labels now appear in hover. Function calls also show the summary and parameter descriptions in signature help._
 
 - **Enum spread** — Numeric data directives required each enum member to be listed by name. _`.db ...Color`, `.dw ...Color` and `.dl ...Color` emit the declared member values in order, including aliases. VS Code completes enum names after the spread operator and resolves them for hover, references and Go to Definition._

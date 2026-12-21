@@ -858,7 +858,7 @@ Without parentheses, `.function clearScreen` is an error that says to write [`.p
 
 ## Procedures
 
-`.proc <name>` … `.end` defines a routine with a scope of its own. Alias: `.procedure`.
+`.proc <name>` … `.end` defines a routine with a scope of its own. You can also write `<name> .proc`, with an optional colon after the name. Put the name on the same line as the directive and give it only once. The alias `.procedure` supports both forms. Either form can use braces for the body.
 
 ```as
 .proc clearScreen

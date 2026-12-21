@@ -346,6 +346,10 @@ export function buildGrammar(cpus: readonly CPUHandler[] = Object.values(handler
 			// `.proc clearScreen`, `.namespace loader`, `.module GAME`, `.struct Sprite`
 			"named-block": {
 				patterns: [
+					{
+						match: String.raw`${SOS}(${ID})(?:(:)[ \t]*|[ \t]+)(\.)((?i:proc|procedure))${WORD_END}`,
+						captures: { "1": { name: "entity.name.function.tsasm" }, "2": { name: "punctuation.separator.label.tsasm" }, ...directiveCaptures(3) },
+					},
 					namedDirective("proc|procedure", "entity.name.function.tsasm"),
 					namedDirective("struct|union", "entity.name.type.struct.tsasm"),
 					namedDirective("namespace", "entity.name.namespace.tsasm"),
