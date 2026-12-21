@@ -1,7 +1,9 @@
 import { stripVTControlCharacters } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { name, version } from "../../../package.json";
 import { DEFAULT_OPTIONS, OPTION_SHORT_NAMES, type OptionName } from "../../assembler/options";
 import { parseCliArgs } from "../../cli/args";
+import colors from "../../cli/colors";
 
 class ExitError extends Error {}
 
@@ -19,7 +21,7 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-const parse = (...argv: string[]) => parseCliArgs(argv, "tsasm");
+const parse = (...argv: string[]) => parseCliArgs(argv);
 
 // The errors parseCliArgs prints before it exits, without their colour
 function parseErrors(...argv: string[]): string[] {
@@ -27,6 +29,24 @@ function parseErrors(...argv: string[]): string[] {
 	expect(() => parse(...argv)).toThrow(ExitError);
 	return errors.map(stripVTControlCharacters);
 }
+
+describe("CLI help and version", () => {
+	it.each(["--version", "-v"])("prints the name and version with %s without requiring a project file", (flag) => {
+		const log = vi.spyOn(console, "log").mockImplementation(() => {});
+		expect(() => parse(flag)).toThrow(ExitError);
+		expect(log).toHaveBeenCalledExactlyOnceWith(colors.cyan(`${name} v${version}`));
+		expect(process.exit).toHaveBeenCalledWith(0);
+		expect(errors).toEqual([]);
+	});
+
+	it("starts help with the name and version and lists the version option", () => {
+		const log = vi.spyOn(console, "log").mockImplementation(() => {});
+		expect(() => parse("--help")).toThrow(ExitError);
+		expect(log.mock.calls[0]?.[0]?.split("\n")[0]).toBe(colors.cyan(`${name} v${version}`));
+		expect(log.mock.calls[0]?.[0]).toContain("-v, --version");
+		expect(process.exit).toHaveBeenCalledWith(0);
+	});
+});
 
 describe("CLI args: .option values", () => {
 	it("has no option by default", () => {
@@ -135,6 +155,6 @@ describe("Option short names", () => {
 	it("are unique, and none is a full name or another flag", () => {
 		const shortNames = Object.values(OPTION_SHORT_NAMES);
 		expect(new Set(shortNames).size).toBe(shortNames.length);
-		for (const shortName of shortNames) expect([...names, "link", "help"]).not.toContain(shortName);
+		for (const shortName of shortNames) expect([...names, "link", "help", "version"]).not.toContain(shortName);
 	});
 });

@@ -41,7 +41,8 @@ node dist/tsasm <project-file> [--link true|false] [-O <option>=<value>]… [-D 
 | `-O <option>=<value>`        | Set a [`.option`](REFERENCE.md#assembler-settings) value for this run. Can be repeated. |
 | `--<option> <value>`         | The same, also written `--<option>=<value>`.                                            |
 | `-D <symbol>=<value>`        | Define a constant for this run, over the project file's `input.symbols`. Repeatable.    |
-| `-h`, `--help`               | Show the help, with the options, their short names and values.                          |
+| `-h`, `--help`               | Show the CLI name, version, and available options.                                      |
+| `-v`, `--version`            | Print the CLI name and version and exit.                                                |
 
 A `.option` value given on the command line overrides the project file's `input.options`, for one run: `tsasm proj.yaml -O listing.data=expand`, `tsasm proj.yaml --listing.data expand`. A `.option` in the source still applies after it. Each option has a short name: `-O ld=expand`, `--ld expand`.
 

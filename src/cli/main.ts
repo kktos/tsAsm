@@ -1,10 +1,9 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
-import { name, version } from "../../package.json";
 import { Assembler } from "../assembler/polyasm";
 import { Logger } from "../helpers/logger.class";
 import { TeeSink } from "../helpers/teesink.class";
-import { parseCliArgs } from "./args";
+import { CLI_VERSION_LINE, parseCliArgs } from "./args";
 import { yamlstringify } from "./asm-yaml";
 import colors from "./colors";
 import { listsAnything, readConf } from "./conf";
@@ -14,8 +13,6 @@ import { projectCpus, projectOptions } from "./project";
 import type { ValidationError } from "./schema";
 import { ConsoleErrorSink } from "./sinks/consoleerrorsink.class";
 import { FileSink } from "./sinks/filesink.class";
-
-console.log(colors.cyan(`${name} v${version}`));
 
 const printErrorsAndExit = (errors: ValidationError[]) => {
 	console.error("");
@@ -28,7 +25,7 @@ const printErrorsAndExit = (errors: ValidationError[]) => {
 if (process.argv[2] === "fmt") {
 	const fmtArgs = parseFmtArgs(process.argv.slice(3));
 	if (fmtArgs === undefined) {
-		console.log(FMT_HELP);
+		console.log(`${CLI_VERSION_LINE}\n${FMT_HELP}`);
 		process.exit(0);
 	}
 	if (Array.isArray(fmtArgs)) {
@@ -38,7 +35,7 @@ if (process.argv[2] === "fmt") {
 	process.exit(runFmt(fmtArgs, { log: (message) => console.log(message), error: (message) => console.error(colors.red(message)) }));
 }
 
-const cliArgs = parseCliArgs(process.argv.slice(2), name);
+const cliArgs = parseCliArgs(process.argv.slice(2));
 
 const confFilename = cliArgs.projectName as string;
 const fileHandler = new NodeFileHandler();

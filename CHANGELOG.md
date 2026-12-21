@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **CLI version** — _Normal runs omit the startup banner. Help includes the CLI name and version in cyan when colour is enabled. `tsasm -v` and `tsasm --version` print just that line._
+
 - **Procedure definitions** — _Procedures can be written as `name .proc` or `.proc name`, including with the `.procedure` alias. Giving a name on both sides is an error. The formatter and VS Code understand either form._
 
 - **VS Code documentation comments** — _Structured comments above `.proc`, `.struct`, `.fn`, and labels now appear in hover. Function calls also show the summary and parameter descriptions in signature help._
