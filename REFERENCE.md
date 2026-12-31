@@ -473,7 +473,7 @@ Inside a YAML or JSON block, numbers follow that format's syntax: write `0xAA`, 
     x     .byte 10      ; offset 0, default 10
     y     .byte         ; 1
     tile  .word         ; 2
-    name  .res 8, "NPC" ; offset 4, default name
+    name  .res 8, "NPC" ; offset 4, default "NPC" + filler
 .end
 
 player: .res Sprite     ; 12 bytes, with x set to 10 and name initialized
