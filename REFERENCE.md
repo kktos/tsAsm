@@ -490,14 +490,34 @@ enemy = $0300 as Sprite ; no bytes: a Sprite at $0300
     .res .size(Sprite) * 4
 ```
 
-- **A field** is a name, as written, then its size: `.byte` / `.db` (1), `.word` / `.dw` (2), `.long` / `.dl` (4), or `.res` / `.ds` / `.fill <count>`. The colon is optional, as a label's. A field without a name is padding: `.res 2` alone moves the next offsets. A named `.byte`, `.word` or `.long` field (including aliases) can take one default expression, as in `x .byte 10`. A named `.res`, `.ds` or `.fill` field takes a default after its count, as in `name .res 8, "NPC"`. A string or array supplies the leading bytes, and any remaining bytes take the instance filler. A numeric default, as in `flags .res 4, $FF`, repeats that byte across the field. Default expressions must be known where the struct is defined. The declaration emits no bytes, and padding fields take no default. Other directives, fields without a size and duplicate names are errors. A `.res` count is known where the struct is: a symbol defined after it is an error. A field can embed a type with `.res Point` or `.res Point[4]` (see [Nested structs](#nested-structs)).
-- **The struct** is a constant of its scope, an object of its fields' offsets: `Sprite.tile` is 2, `.has(Sprite, "tile")` is 1, the symbol file writes it as an object. The names are as written: `Sprite.TILE` is `'TILE' is not a field of struct Sprite: its fields are x, y, tile, name.` `.size(Sprite)` is its size, 12: a field can be named `size`.
-- **An instance** is a symbol whose value is an address and which has a struct: `player.tile` is its address and the field's offset, `.size(player)` its struct's size. Elsewhere it's the address, as any symbol.
-    - `.res Sprite` reserves the struct's size, writes field defaults, and makes the label on its line an instance. Fields without defaults and padding use the fill byte (`.res Sprite, $FF`), which is zero by default.
-    - `.res Sprite { x: 10, name: "HERO" }` gives fields their values by name. Open `{` on the directive’s line. Initializers and their expressions can span multiple lines, commas separate fields, and a trailing comma is optional. An explicit initializer overrides the entire field default, even when it supplies fewer bytes. Padding, fields with neither a value nor a default, and unused bytes in a `.res <count>` field take the filler. Give it on the same line as the closing `}`, as in `.res Sprite { x: 10 }, $FF`. `.ds` and `.fill` take them too. A `.byte`, `.word` or `.long` field takes a number that fits in it, in the CPU's byte order, as `.db`, `.dw`, `.dl` write it (`{ x: 256 }` is an error), a relocatable address with its fixup, a one-character string its code. A `.res <count>` field takes a string or an array of bytes, the filler after them: `{ name: [1, 2, 3] }`; more bytes than the field's are an error, and so is a number. A name that isn't a field, a field given twice, a `{` after the filler (`.res Sprite, $FF { … }`) or a missing `}` are errors, and so are values for a count that isn't a struct (`.res 4 { x: 1 }`).
-    - `= <address> as Sprite`, `.equ` and `.let` too, make one at an address, without bytes: zero page, I/O. The struct is defined before. The value is an address: `p = "ab" as Sprite` is an error, and so are values, as there are no bytes for them (`p = $80 as Sprite { x: 1 }`). An assignment without `as` makes it no instance again.
-    - A macro parameter whose argument is an instance is one: `clear p`, with `sta spr.x` in the body.
-    - In a relocatable segment, `player.tile` is relocatable too: the label's offset plus the field's.
+### Fields
+`[name[:]] <size> [default]`
+
+* **Sizes:** `.byte`/`.db` (1), `.word`/`.dw` (2), `.long`/`.dl` (4), or `.res`/`.ds`/`.fill <count>`.
+* **Padding:** Omit the name to advance the offset (e.g., `.res 2`). Padding fields cannot have defaults.
+* **Defaults:** Must be known at definition time.
+  * Scalar (`.byte`, `.word`, `.long`): takes one expression (`x .byte 10`).
+  * Block (`.res`, `.ds`, `.fill`): takes a value after `<count>`. Strings/arrays supply leading bytes (remaining bytes use the instance fill byte); numeric values repeat across the field (`flags .res 4, $FF`).
+* **Nesting:** Embed structs with `.res Point` or `.res Point[4]` (see [Nested structs](#nested-structs)).
+* **Errors:** Undefined symbols in `.res <count>`, duplicate field names, missing sizes, or other directives inside the block.
+
+### Struct Type
+* Stored in the current scope as an object mapping case-sensitive field names to offsets (`Sprite.tile` is `2`, `.has(Sprite, "tile")` is `1`, exported as an object in symbol files).
+* `.size(Sprite)` returns total byte size (`12`). A field may safely be named `size`.
+
+### Instances
+An instance is a label/symbol bound to a struct type. Accessing `inst.field` resolves to `address + offset` (preserving relocatability); `.size(inst)` returns the struct's size. Used alone, it evaluates to its address.
+
+* **Allocate (`.res`, `.ds`, `.fill`):** `.res Sprite [, fill]` reserves bytes, writes defaults, and binds the line's label. Default fill is `$00`.
+* **Initialize:** `.res Sprite { field: val, ... } [, fill]`
+  * Opening `{` must be on the directive's line; trailing fill goes on the closing `}` line.
+  * Entries are comma-separated (trailing comma optional) and may span multiple lines.
+  * Initializers completely override a field's default. Uninitialized fields, padding, and trailing bytes in `.res` fields use the fill byte.
+  * **Scalar values:** must fit the field width (CPU byte order). Relocatable addresses keep their fixups; 1-char strings use their character code.
+  * **Block values (`.res`):** string or byte array only (numbers are errors). Exceeding `<count>` is an error.
+  * **Errors:** unknown/duplicate fields, missing `}`, `{` placed after fill, or initializers on a non-struct count (`.res 4 { ... }`).
+* **Map to address (`=`, `.equ`, `.let`):** `enemy = $0300 as Sprite` binds a previously defined struct to an address without emitting bytes (e.g., zero page, I/O). Initializers and non-address values are errors. Reassigning without `as` removes the struct binding.
+* **Macros:** Passing an instance to a macro preserves its struct type inside the macro body.
 
 ### Arrays of structs
 
